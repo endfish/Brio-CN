@@ -16,7 +16,8 @@ public sealed class PoseAssetActions(EntityManager entities, GPoseService gpose,
     {
         capability = null!;
         if(!gpose.IsGPosing || !entities.TryGetCapabilityFromSelectedEntity<PosingCapability>(out var selected, considerParents: false)
-            || selected.SkeletonPosing.CharacterSkeleton is not { IsValid: true } || selected.SkeletonPosing.HasTransitiveActions)
+            || selected.SkeletonPosing.CharacterSkeleton is not { IsValid: true } || selected.SkeletonPosing.HasTransitiveActions
+            || faceEditor.IsPendingFor(selected))
             return false;
         capability = selected;
         return true;

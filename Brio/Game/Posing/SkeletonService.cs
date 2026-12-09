@@ -26,6 +26,7 @@ public unsafe class SkeletonService : IDisposable
     public delegate void SkeletonUpdateEvent();
     public event SkeletonUpdateEvent? SkeletonUpdateStart;
     public event SkeletonUpdateEvent? SkeletonUpdateEnd;
+    internal event Action<Skeleton>? CharacterPoseApplied;
 
     private delegate nint UpdateBonePhysicsDelegate(nint a1);
     private readonly Hook<UpdateBonePhysicsDelegate> _updateBonePhysicsHook = null!;
@@ -276,10 +277,13 @@ public unsafe class SkeletonService : IDisposable
 
         foreach(var skeleton in _skeletonsToUpdate)
         {
-            ApplyBrioTransforms(skeleton, _skeletonToPosingCapability[skeleton]);
+            var capability = _skeletonToPosingCapability[skeleton];
+            ApplyBrioTransforms(skeleton, capability);
             skeleton.UpdateCachedTransforms();
             ReparentPartials(skeleton);
             skeleton.UpdateCachedTransforms();
+            if(ReferenceEquals(skeleton, capability.CharacterSkeleton))
+                CharacterPoseApplied?.Invoke(skeleton);
         }
 
         foreach(var skeleton in _skeletonsToUpdate)
@@ -344,6 +348,18 @@ public unsafe class SkeletonService : IDisposable
         temp = modelSpace;
         temp.Scale += info.Transform.Scale;
         modelSpace->Scale = *(hkVector4f*)(&temp.Scale);
+    }
+
+    internal bool ApplyFacialDelta(Bone bone, Transform delta)
+    {
+        var pose = bone.Partial.GetBestPose();
+        if(pose == null || pose->Skeleton == null || (uint)bone.Index >= (uint)pose->Skeleton->Bones.Length)
+            return false;
+
+        ApplySnapshot(pose, bone, new(TransformComponents.None, BoneIKInfo.Disabled, delta));
+        bone.LastRawTransform = pose->AccessBoneModelSpace(bone.Index, PropagateOrNot.DontPropagate);
+        bone.LastTransform = bone.LastRawTransform;
+        return true;
     }
 
     public void RefreshSkeletonCache()

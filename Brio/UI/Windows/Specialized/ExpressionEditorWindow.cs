@@ -17,13 +17,48 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
     : Window(Localize.Text("Expression Editor###brio_expression_editor"))
 {
     private bool _linked = true;
-    private bool _wideRange;
-    private bool _captureFailed;
+    private int _referenceRevision;
     private int _sliderScope;
     private FaceEditingService.Target? _target;
     private IReadOnlySet<FaceControl> _available = new HashSet<FaceControl>();
     private readonly PosePreviewView _view = new();
-    private static readonly string[] Labels = ["Jaw opening", "Mouth corners", "Pucker", "Upper lip", "Eyelids", "Squint", "Brow height", "Inner brow", "Tongue extension"];
+    private static readonly (string Label, (FaceControl Control, string Label)[] Sliders)[] Groups =
+    [
+        ("Lips", [
+            (FaceControl.JawOpening, "Mouth opening"),
+            (FaceControl.MouthCorners, "Mouth corners"),
+            (FaceControl.Pucker, "Pucker or spread lips"),
+            (FaceControl.UpperLip, "Upper lip height"),
+            (FaceControl.LowerLip, "Lower lip height"),
+            (FaceControl.UpperLipRoll, "Upper lip roll"),
+            (FaceControl.LowerLipRoll, "Lower lip roll"),
+            (FaceControl.LipBite, "Lower lip bite"),
+        ]),
+        ("Jaw and tongue", [
+            (FaceControl.JawForward, "Jaw forward"),
+            (FaceControl.JawSide, "Jaw sideways"),
+            (FaceControl.TongueExtension, "Tongue extension or retraction"),
+        ]),
+        ("Eyes", [
+            (FaceControl.Eyelids, "Eye opening"),
+            (FaceControl.LowerEyelid, "Lower eyelids"),
+            (FaceControl.InnerEyeCorner, "Inner eye corners"),
+            (FaceControl.OuterEyeCorner, "Outer eye corners"),
+            (FaceControl.Squint, "Squint or relax"),
+        ]),
+        ("Eyebrows", [
+            (FaceControl.BrowHeight, "Brow height"),
+            (FaceControl.InnerBrow, "Inner brow"),
+            (FaceControl.BrowArch, "Brow arch"),
+            (FaceControl.BrowTail, "Brow tail"),
+        ]),
+        ("Cheeks and nose", [
+            (FaceControl.CheekLift, "Cheek lift"),
+            (FaceControl.CheekVolume, "Cheek volume"),
+            (FaceControl.NoseFlare, "Nostril flare"),
+            (FaceControl.NoseTip, "Nose tip"),
+        ]),
+    ];
     public override void PreDraw()
     {
         WindowName = Localize.Text("Expression Editor###brio_expression_editor");
@@ -34,89 +69,68 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
 
     public override void Draw()
     {
-        if(!editor.IsBound && editor.Rig is not null) editor.End();
         var target = editor.GetTarget();
+        editor.RefreshReference(target);
         if(_target != target)
         {
             _target = target;
             _sliderScope++;
-            _captureFailed = false;
             _view.Reset();
             if(target is { } next) _available = FaceEditingService.DetectControls(next.Skeleton);
         }
+        if(_referenceRevision != editor.ReferenceRevision)
+        {
+            _referenceRevision = editor.ReferenceRevision;
+            _sliderScope++;
+            _view.Reset();
+        }
         ImGui.TextUnformatted(entities.SelectedEntity?.FriendlyName ?? Localize.Text("No actor selected"));
-        if(target is not { } ready || _available.Count == 0)
+        if(target is not { } selected || _available.Count == 0)
         {
             ImGui.TextWrapped(Localize.Text("Select a ready GPose humanoid with Dawntrail facial bones."));
             if(ImGui.Button(Localize.Text("Open advanced bone editor###face_advanced_empty"))) UIManager.Instance.ToggleGraphicalPosingWindow();
             return;
         }
 
-        ImGui.TextWrapped(Localize.Text("Adjust a slider to start from the current expression. Zero restores that reference. Editing does not pause the actor."));
-        var pending = ready.Capability.SkeletonPosing.HasTransitiveActions;
+        editor.PrepareReference(selected);
+        ImGui.TextWrapped(Localize.Text("Drag from the current expression. Mouth and eye sliders show how far they are open."));
         if(ImGui.Button(Localize.Text("Freeze current frame###face_freeze"))) editor.FreezeCurrentFrame();
         ImGui.SameLine();
-        using(ImRaii.Disabled(editor.Rig is null || pending))
+        using(ImRaii.Disabled(editor.HasPendingEdit))
             if(ImGui.Button(Localize.Text("Use current expression as reference###face_capture")))
-            {
-                _captureFailed = !editor.Capture();
-                if(!_captureFailed) _view.Reset();
-            }
+                editor.Capture();
 
         var values = editor.Values.Copy();
         var changed = false;
         var commit = false;
+        var openings = editor.ReadOpenings();
         ImGui.Checkbox(Localize.Text("Link left and right###face_link"), ref _linked);
-        ImGui.SameLine();
-        ImGui.Checkbox(Localize.Text("Wider range###face_wider_range"), ref _wideRange);
         var controls = editor.Rig?.Available ?? _available;
-        // A held mouse button on the old actor must not drive a slider on the
-        // new actor, even when both windows contain the same control.
-        using(ImRaii.PushId(_sliderScope))
-        using(ImRaii.Disabled(editor.Rig is null && pending))
-        for(var i = 0; i < Labels.Length; i++)
+        foreach(var (group, sliders) in Groups)
         {
-            var control = (FaceControl)i;
-            if(!controls.Contains(control)) continue;
-            ImGui.PushID(i);
-            ImGui.TextUnformatted(Localize.Text(Labels[i]));
-            ImGui.SetNextItemWidth(-1);
-            if(_linked || control is FaceControl.JawOpening or FaceControl.TongueExtension)
-            {
-                var v = (values.Left[i] + values.Right[i]) / 2;
-                if(DrawSlider("###both", control, ref v))
-                {
-                    values.Left[i] = values.Right[i] = v; changed = true;
-                }
-                commit |= ImGui.IsItemDeactivatedAfterEdit();
-            }
-            else
-            {
-                var width = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2;
-                ImGui.BeginGroup();
-                ImGui.TextUnformatted(Localize.Text("Left"));
-                ImGui.SetNextItemWidth(width);
-                changed |= DrawSlider("###left", control, ref values.Left[i]);
-                commit |= ImGui.IsItemDeactivatedAfterEdit();
-                ImGui.EndGroup();
-                ImGui.SameLine(); ImGui.BeginGroup();
-                ImGui.TextUnformatted(Localize.Text("Right"));
-                ImGui.SetNextItemWidth(width);
-                changed |= DrawSlider("###right", control, ref values.Right[i]);
-                commit |= ImGui.IsItemDeactivatedAfterEdit();
-                ImGui.EndGroup();
-            }
-            ImGui.PopID();
+            if(!Array.Exists(sliders, slider => controls.Contains(slider.Control))) continue;
+            var flags = group == "Lips" ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
+            if(!ImGui.CollapsingHeader($"{Localize.Text(group)}###face_group_{group}", flags)) continue;
+            // Keep the collapsing headers stable while invalidating a drag that
+            // started on a different actor or under an obsolete reference.
+            using var scope = ImRaii.PushId(_sliderScope);
+            using var waiting = ImRaii.Disabled(editor.Rig is null);
+            foreach(var (control, label) in sliders)
+                if(controls.Contains(control))
+                    changed |= DrawControl(control, label, values, openings, ref commit);
         }
-        if(changed) _captureFailed = !editor.Apply(values);
+        if(changed) editor.Apply(values);
         if(commit) editor.Commit();
-        if(_captureFailed)
+        if(editor.HasPendingEdit)
+            ImGui.TextDisabled(Localize.Text("Waiting for the current facial frame."));
+        else if(editor.CaptureFailed)
             ImGui.TextWrapped(Localize.Text("The current facial frame is not ready. Try again once the actor is visible and posed."));
 
         using(ImRaii.Disabled(editor.Rig is null))
-            if(ImGui.Button(Localize.Text("Restore captured expression###face_restore"))) { editor.Apply(new()); editor.Commit(); }
+            if(ImGui.Button(Localize.Text("Reset slider adjustments###face_restore"))) { editor.Apply(new()); editor.Commit(); }
         ImGui.SameLine();
-        if(ImGui.Button(Localize.Text("Save expression###face_save"))) { editor.Commit(); poses.RequestSave(PoseAssetKind.Expression); }
+        using(ImRaii.Disabled(editor.HasPendingEdit))
+            if(ImGui.Button(Localize.Text("Save expression###face_save"))) { editor.Commit(); poses.RequestSave(PoseAssetKind.Expression); }
         if(entities.TryGetCapabilityFromSelectedEntity<PosingCapability>(out var cap, considerParents: false))
         {
             using(ImRaii.Disabled(!cap.CanUndo))
@@ -129,7 +143,7 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
         }
         if(editor.Rig is not { } rig) return;
         var preview = new LibraryPoseDocument();
-        foreach(var (id, transform) in rig.Solve(editor.Values)) preview.Bones[id.BoneName] = transform;
+        foreach(var (id, transform) in editor.ReadPreview()) preview.Bones[id.BoneName] = transform;
         var metadata = new PoseAssetMetadata { Kind = PoseAssetKind.Expression };
         foreach(var bone in rig.Bones)
             if(bone.Parent is { } parent) metadata.Parents[bone.Id.BoneName] = parent.BoneName;
@@ -137,12 +151,74 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
         ImGui.TextDisabled(Localize.Text("Wireframe preview only. Check the actual expression on the scene actor."));
     }
 
-    private bool DrawSlider(string id, FaceControl control, ref float value)
+    private bool DrawControl(FaceControl control, string label, FaceControlValues values, FacePoseSolver.Openings openings, ref bool commit)
     {
-        // Switching back to fine range must not clamp the existing pose.
-        var max = Math.Max(_wideRange ? FaceControlValues.Maximum(control) : 1f, value);
-        var min = FaceControlValues.IsOneSided(control) ? 0f : Math.Min(-(_wideRange ? FaceControlValues.Maximum(control) : 1f), value);
-        return ImGui.SliderFloat(id, ref value, min, max, "%.2f", ImGuiSliderFlags.AlwaysClamp);
+        var i = (int)control;
+        using var controlId = ImRaii.PushId(i);
+        ImGui.TextUnformatted(Localize.Text(label));
+        var left = values.Left[i];
+        var right = values.Right[i];
+        if(FaceControlValues.IsAperture(control))
+        {
+            // Use the measured opening even if the face changes while the
+            // window is open. Pending input remains visible until it is applied.
+            var pending = editor.HasPendingEdit;
+            if(!pending || !float.IsFinite(left)) left = control == FaceControl.JawOpening ? openings.Mouth : openings.LeftEye;
+            if(!pending || !float.IsFinite(right)) right = control == FaceControl.JawOpening ? openings.Mouth : openings.RightEye;
+        }
+        if(_linked || FaceControlValues.IsShared(control))
+        {
+            var start = (left + right) / 2;
+            var value = start;
+            ImGui.SetNextItemWidth(-1);
+            var changed = DrawSlider("###both", control, ref value);
+            commit |= ImGui.IsItemDeactivatedAfterEdit();
+            if(changed)
+            {
+                var delta = value - start;
+                if(FaceControlValues.IsShared(control) || FaceControlValues.IsAperture(control) && (value == 0 || value == 1))
+                    values.Left[i] = values.Right[i] = value;
+                else
+                {
+                    values.Left[i] = FaceControlValues.Clamp(control, left + delta);
+                    values.Right[i] = FaceControlValues.Clamp(control, right + delta);
+                }
+            }
+            if((control is FaceControl.LipBite or FaceControl.JawSide) && ImGui.IsItemHovered())
+                ImGui.SetTooltip(Localize.Text("Negative moves left. Positive moves right."));
+            else if(FaceControlValues.IsAperture(control) && ImGui.IsItemHovered())
+                ImGui.SetTooltip(Localize.Text("Fully closed at the left end. Fully open at the right end."));
+            return changed;
+        }
+
+        var width = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2;
+        ImGui.BeginGroup();
+        ImGui.TextUnformatted(Localize.Text("Left"));
+        ImGui.SetNextItemWidth(width);
+        var sideChanged = DrawSlider("###left", control, ref left);
+        if(sideChanged) values.Left[i] = left;
+        commit |= ImGui.IsItemDeactivatedAfterEdit();
+        ImGui.EndGroup();
+        ImGui.SameLine();
+        ImGui.BeginGroup();
+        ImGui.TextUnformatted(Localize.Text("Right"));
+        ImGui.SetNextItemWidth(width);
+        var rightChanged = DrawSlider("###right", control, ref right);
+        if(rightChanged) values.Right[i] = right;
+        commit |= ImGui.IsItemDeactivatedAfterEdit();
+        ImGui.EndGroup();
+        return sideChanged || rightChanged;
+    }
+
+    private static bool DrawSlider(string id, FaceControl control, ref float value)
+    {
+        const ImGuiSliderFlags flags = ImGuiSliderFlags.AlwaysClamp | ImGuiSliderFlags.NoRoundToFormat;
+        if(!FaceControlValues.IsAperture(control))
+            return ImGui.SliderFloat(id, ref value, FaceControlValues.Minimum(control), FaceControlValues.Maximum(control), "%.2f", flags);
+        var percent = value * 100f;
+        if(!ImGui.SliderFloat(id, ref percent, 0, 100, "%.0f%%", flags)) return false;
+        value = percent / 100f;
+        return true;
     }
 
     public override void OnClose()
