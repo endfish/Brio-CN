@@ -11,7 +11,7 @@
 		<ProduceReferenceAssembly>false</ProduceReferenceAssembly>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-		<Version>1.0.11.0</Version>
+		<Version>1.0.12.0</Version>
 	</PropertyGroup>
 
 	<ItemGroup>
