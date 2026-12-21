@@ -142,7 +142,8 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                 case 0:
                     var (propDidChange, name1) = DrawPropSlot(ref equip, _propSlots);
                     didChange = propDidChange;
-                    name = GameDataProvider.Instance.ModelDatabase.GetModelById(equip, _propSlots)?.Name ?? string.Empty;
+                    name = GameDataProvider.Instance.ModelDatabase.GetModelById(equip, _propSlots)?.Name
+                        ?? $"{equip.Id} / {equip.Type} / {equip.Variant}";
 
                     break;
                 case 1:
@@ -279,7 +280,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
         using(ImRaii.PushId("DrawPropSlot"))
         {
-            ImGui.TextUnformatted(model?.Name ?? Localize.Text("Unknown"));
+            GearSelector.DrawPropName(model?.Name ?? $"{equip.Id} / {equip.Type} / {equip.Variant}");
 
             if(ImBrio.BorderedGameIcon("##icon", model?.Icon ?? 0, fallback, size: IconSize))
             {
@@ -498,7 +499,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
     private void DrawWorldObjectSelector(BGOObject bgoObject)
     {
         var info = bgoObject.PathMeta;
-        var name = info is not null ? info.Name : bgoObject.FriendlyPath;
+        var name = info?.Name ?? Localize.GetNullable($"worldModels.{bgoObject.Path}") ?? bgoObject.FriendlyPath;
 
         if(ImBrio.BorderedGameIcon("##icon", 0, "Images.UnknownIcon.png", size: IconSize))
         {
@@ -529,7 +530,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                     bgoObject.Recreate(selected.Info.Path);
 
                     var selectedMetadata = GameDataProvider.Instance.PathDatabase.GetPathDataByPath(selected.Info.Path);
-                    bgoObject.SetName(selectedMetadata is not null ? selectedMetadata.Name : selected.Info.DisplayName);
+                    bgoObject.SetName(selectedMetadata?.Name ?? selected.Info.ModelName ?? selected.Info.DisplayName);
                 }
 
                 if(_worldObjectSelector.SelectionChanged)

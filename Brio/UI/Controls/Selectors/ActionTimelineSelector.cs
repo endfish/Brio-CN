@@ -29,7 +29,7 @@ using ActionSheet = Lumina.Excel.Sheets.Action;
 
 namespace Brio.UI.Controls.Selectors;
 
-public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelectorEntry>(id)
+public partial class ActionTimelineSelector(string id) : Selector<ActionTimelineSelectorEntry>(id)
 {
     private static readonly ActionLibraryCategory[] QuickLibraryCategories =
     [
@@ -38,7 +38,7 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         ActionLibraryCategory.NpcActions,
         ActionLibraryCategory.Mods,
         ActionLibraryCategory.Poses,
-        ActionLibraryCategory.PlayerSkills,
+        ActionLibraryCategory.Skills,
     ];
 
     private static readonly string[] QuickLibraryCategoryLabels =
@@ -561,6 +561,11 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
     protected override void DrawItem(ActionTimelineSelectorEntry item, bool isSoftSelected)
     {
         var annotation = GetAnnotation(item.TimelineId);
+        if(IsNpcRow(item))
+        {
+            DrawNpcRow(item, annotation);
+            return;
+        }
         var displayName = string.IsNullOrWhiteSpace(annotation.PrimaryNote)
             ? item.Name
             : annotation.PrimaryNote;
@@ -584,8 +589,12 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
             item.Name,
             $"{item.TimelineId} - {item.Key}",
             $"{Localize.Text("Category")}: {GetCategoryLabel(item)}",
-            $"{Localize.Text("Compatibility")}: {GetCompatibilityLabel(GetCompatibility(metadata))}",
         };
+
+        if(IsNpcRow(item))
+            AddNpcDetails(item, lines);
+        else
+            lines.Add($"{Localize.Text("Compatibility")}: {GetCompatibilityLabel(GetCompatibility(metadata))}");
 
         if(!annotation.IsEmpty)
         {
@@ -657,6 +666,8 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
 
         DrawAdvancedFiltersPopup();
         DrawQuickLibraryCategoryTabs();
+        if(_libraryCategory == ActionLibraryCategory.NpcActions)
+            DrawNpcFilters(stableRowWidth);
 
         if(_libraryCategory == ActionLibraryCategory.Mods
             && _modActions.Count == 0
@@ -693,7 +704,10 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         if(note.Length > 36)
             note = $"{note[..33]}...";
 
-        ImGui.TextDisabled(Localize.Format("Annotation: {0}", note));
+        var annotationText = Localize.Format("Annotation: {0}", note);
+        ImGui.TextDisabled(_libraryCategory == ActionLibraryCategory.NpcActions
+            ? FitNpcLine(annotationText, _useAvailableSpace ? ImGui.GetContentRegionAvail().X : MinimumListSize.X * ImGuiHelpers.GlobalScale)
+            : annotationText);
 
         using(ImRaii.Disabled(selected is null))
         {
@@ -988,23 +1002,10 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
             GameDataProvider.Instance.ActionTimelineMetadata.IndexedTimelineCount,
             GameDataProvider.Instance.ActionTimelineMetadata.TimelineCount));
 
-        ImGui.Text(Localize.Text("Human race / sex"));
-        ImGui.SetNextItemWidth(260);
-        if(ImGui.BeginCombo("###human_race_filter", GetHumanRaceFilterLabel(_humanRaceFilterModelId)))
+        if(_libraryCategory != ActionLibraryCategory.NpcActions)
         {
-            foreach(var modelId in HumanRaceFilterModelIds)
-            {
-                var selected = modelId == _humanRaceFilterModelId;
-                if(ImGui.Selectable(GetHumanRaceFilterLabel(modelId), selected))
-                {
-                    _humanRaceFilterModelId = modelId;
-                    changed = true;
-                }
-
-                if(selected)
-                    ImGui.SetItemDefaultFocus();
-            }
-            ImGui.EndCombo();
+            ImGui.Text(Localize.Text("Human race / sex"));
+            changed |= DrawRaceFilter(260, ref _humanRaceFilterModelId);
         }
 
         if(_libraryCategory == ActionLibraryCategory.NpcActions)
@@ -1028,6 +1029,8 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
                 }
                 ImGui.EndCombo();
             }
+            changed |= ImGui.Checkbox(Localize.Text("Only actions with prop hints"), ref _npcWithProps);
+            changed |= ImGui.Checkbox(Localize.Text("Referenced in cutscenes"), ref _npcInScenes);
         }
 
         ImGui.Separator();
@@ -1086,6 +1089,10 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         if(ImGui.Button(global::Brio.Resources.Localize.Text("Reset Filters")))
         {
             _npcActionSubtype = NpcActionSubtype.All;
+            _npcUse = NpcUse.All;
+            _npcRace = 0;
+            _npcWithProps = false;
+            _npcInScenes = false;
             _compatibilityFilter = ActionCompatibilityFilter.All;
             _onlyRaceRestricted = false;
             _onlyIndexed = false;
@@ -1105,7 +1112,12 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
     }
 
     protected override Comparison<ActionTimelineSelectorEntry> CreateComparison()
-        => _libraryCategory == ActionLibraryCategory.Poses ? ComparePoseTab : Compare;
+        => _libraryCategory switch
+        {
+            ActionLibraryCategory.Poses => ComparePoseTab,
+            ActionLibraryCategory.NpcActions => CompareNpcRows,
+            _ => Compare,
+        };
 
     private int ComparePoseTab(ActionTimelineSelectorEntry a, ActionTimelineSelectorEntry b)
         => a.TimelineType == ActionTimelineSelectorEntry.OriginalType.Pose
@@ -1174,10 +1186,11 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         if(_onlyRaceRestricted && !item.Metadata.IsHumanRaceRestricted)
             return false;
 
-        if(_humanRaceFilterModelId != 0
+        var race = _libraryCategory == ActionLibraryCategory.NpcActions ? _npcRace : _humanRaceFilterModelId;
+        if(race != 0
             && !item.Metadata.Contexts.Any(context =>
                 context.ModelKind == ActionTimelineModelKind.Human
-                && NormalizeHumanModelId(context.ModelId) == _humanRaceFilterModelId))
+                && NormalizeHumanModelId(context.ModelId) == race))
             return false;
 
         if(_compatibilityFilter != ActionCompatibilityFilter.All)
@@ -1195,7 +1208,7 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
                 return false;
         }
 
-        if(item.Slot != ActionTimelineSlots.Base && !_showBlendable)
+        if(item.Slot != ActionTimelineSlots.Base && !_showBlendable && !IsNpcRow(item))
             return false;
 
         // When in blend mode, filter out non-blend animations unless option is enabled
@@ -1234,6 +1247,10 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         if(item.SearchText.Contains(search, StringComparison.OrdinalIgnoreCase))
             return true;
 
+        if(IsNpcRow(item) && (item.Metadata.Npc!.Matches(item.Metadata, search)
+            || (item.Metadata.RequiresNpcModel && Localize.Text("Dedicated model").Contains(search, StringComparison.OrdinalIgnoreCase))))
+            return true;
+
         return GetAnnotation(item.TimelineId).SearchText.Contains(
             search,
             StringComparison.OrdinalIgnoreCase);
@@ -1247,6 +1264,11 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         return _libraryCategory switch
         {
             ActionLibraryCategory.Emotes => type == ActionTimelineSelectorEntry.OriginalType.Emote,
+            ActionLibraryCategory.Skills => type == ActionTimelineSelectorEntry.OriginalType.Action
+                || IsOtherCombat(item),
+            ActionLibraryCategory.NonPlayerSkills =>
+                type == ActionTimelineSelectorEntry.OriginalType.Action
+                && item.ReferenceCategory == ActionTimelineCategory.NonPlayerAction,
             ActionLibraryCategory.PlayerSkills =>
                 type == ActionTimelineSelectorEntry.OriginalType.Action
                 && item.ReferenceCategory == ActionTimelineCategory.PlayerAction,
@@ -1255,11 +1277,7 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
                 type == ActionTimelineSelectorEntry.OriginalType.Raw
                 && (categories.HasFlag(ActionTimelineCategory.Monster)
                     || categories.HasFlag(ActionTimelineCategory.Demihuman)),
-            ActionLibraryCategory.OtherCombat =>
-                type == ActionTimelineSelectorEntry.OriginalType.Raw
-                && categories.HasFlag(ActionTimelineCategory.Combat)
-                && !categories.HasFlag(ActionTimelineCategory.PlayerAction)
-                && !categories.HasFlag(ActionTimelineCategory.NonPlayerAction),
+            ActionLibraryCategory.OtherCombat => IsOtherCombat(item),
             ActionLibraryCategory.Mods => type == ActionTimelineSelectorEntry.OriginalType.Mod,
             ActionLibraryCategory.Poses => type == ActionTimelineSelectorEntry.OriginalType.Pose,
             ActionLibraryCategory.Unclassified =>
@@ -1272,32 +1290,27 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
 
     private bool MatchesNpcActionSubtype(ActionTimelineSelectorEntry item)
     {
-        var categories = item.Metadata.Categories;
-        var type = item.TimelineType;
+        if(item.TimelineType != ActionTimelineSelectorEntry.OriginalType.Raw
+            || item.Metadata.Npc is not { } npc
+            || (_npcUse != NpcUse.All && (npc.Uses & _npcUse) == 0)
+            || (_npcInScenes && npc.Scenes.Length == 0)
+            || (_npcWithProps && npc.Prop == null && GetAnnotation(item.TimelineId).Props.Count == 0))
+            return false;
 
+        var categories = item.Metadata.Categories;
         return _npcActionSubtype switch
         {
-            NpcActionSubtype.NonPlayerSkills =>
-                type == ActionTimelineSelectorEntry.OriginalType.Action
-                && item.ReferenceCategory == ActionTimelineCategory.NonPlayerAction,
-            NpcActionSubtype.Ambient =>
-                type == ActionTimelineSelectorEntry.OriginalType.Raw
-                && categories.HasFlag(ActionTimelineCategory.AmbientNpc),
-            NpcActionSubtype.Cutscene =>
-                type == ActionTimelineSelectorEntry.OriginalType.Raw
-                && categories.HasFlag(ActionTimelineCategory.Cutscene),
-            NpcActionSubtype.HumanSpecial =>
-                type == ActionTimelineSelectorEntry.OriginalType.Raw
-                && categories.HasFlag(ActionTimelineCategory.HumanSpecial),
-            _ =>
-                (type == ActionTimelineSelectorEntry.OriginalType.Action
-                    && item.ReferenceCategory == ActionTimelineCategory.NonPlayerAction)
-                || (type == ActionTimelineSelectorEntry.OriginalType.Raw
-                    && (categories.HasFlag(ActionTimelineCategory.AmbientNpc)
-                        || categories.HasFlag(ActionTimelineCategory.Cutscene)
-                        || categories.HasFlag(ActionTimelineCategory.HumanSpecial))),
+            NpcActionSubtype.Ambient => categories.HasFlag(ActionTimelineCategory.AmbientNpc),
+            NpcActionSubtype.Cutscene => categories.HasFlag(ActionTimelineCategory.Cutscene),
+            NpcActionSubtype.HumanSpecial => categories.HasFlag(ActionTimelineCategory.HumanSpecial),
+            _ => true,
         };
     }
+
+    private static bool IsOtherCombat(ActionTimelineSelectorEntry item)
+        => item.TimelineType == ActionTimelineSelectorEntry.OriginalType.Raw
+            && item.Metadata.Categories.HasFlag(ActionTimelineCategory.Combat)
+            && (item.Metadata.Categories & (ActionTimelineCategory.PlayerAction | ActionTimelineCategory.NonPlayerAction)) == 0;
 
     private static bool IsPreferredRepresentation(ActionTimelineSelectorEntry item)
     {
@@ -1326,32 +1339,12 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
 
     public ActionTimelineContext? GetPlaybackContext(ActionTimelineSelectorEntry item)
     {
-        if(_playbackCapability?.CrossRaceAnimationEmulationEnabled != true
-            || !Brio.TryGetService<GPoseService>(out var gPoseService)
-            || !gPoseService.IsGPosing
-            || _actorContext is not ActionTimelineContext actorContext
-            || actorContext.ModelKind != ActionTimelineModelKind.Human
-            || item.Metadata.Supports(actorContext))
+        if(_playbackCapability == null || _actorContext is not ActionTimelineContext actorContext
+            || !Brio.TryGetService<GPoseService>(out var gPoseService) || !gPoseService.IsGPosing)
             return null;
 
-        var humanContexts = item.Metadata.Contexts
-            .Where(context => context.ModelKind == ActionTimelineModelKind.Human)
-            .ToArray();
-        if(humanContexts.Length == 0)
-            return null;
-
-        if(_manualEmulationTimelineId == item.TimelineId
-            && _manualEmulationContext is ActionTimelineContext manual
-            && humanContexts.Contains(manual))
-            return manual;
-
-        var actorIsFemale = IsFemaleHumanModel(actorContext.ModelId);
-        return humanContexts
-            .OrderBy(context => IsFemaleHumanModel(context.ModelId) == actorIsFemale ? 0 : 1)
-            .ThenBy(context => context.ModelId % 10 == 1 ? 0 : 1)
-            .ThenBy(context => context.ModelId)
-            .ThenBy(context => context.AnimationVariant)
-            .First();
+        return item.Metadata.ResolveHumanPlayback(actorContext, _playbackCapability.CrossRaceAnimationEmulationEnabled,
+            _manualEmulationTimelineId == item.TimelineId ? _manualEmulationContext : null);
     }
 
     private void DrawQuickLibraryCategoryTabs()
@@ -1436,6 +1429,8 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
     private static string GetLibraryCategoryLabel(ActionLibraryCategory category) => category switch
     {
         ActionLibraryCategory.Emotes => Localize.Text("Emotes"),
+        ActionLibraryCategory.Skills => Localize.Text("All skills"),
+        ActionLibraryCategory.NonPlayerSkills => Localize.Text("Non-Player Skills"),
         ActionLibraryCategory.PlayerSkills => Localize.Text("Player Skills"),
         ActionLibraryCategory.NpcActions => Localize.Text("NPC Actions"),
         ActionLibraryCategory.Monsters => Localize.Text("Monster & Demihuman"),
@@ -1450,7 +1445,6 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
     private static string GetNpcActionSubtypeLabel(NpcActionSubtype subtype) => subtype switch
     {
         NpcActionSubtype.All => Localize.Text("All NPC Actions"),
-        NpcActionSubtype.NonPlayerSkills => Localize.Text("Non-Player Skills"),
         NpcActionSubtype.Ambient => Localize.Text("Ambient NPC Actions"),
         NpcActionSubtype.Cutscene => Localize.Text("Cutscene Actions"),
         NpcActionSubtype.HumanSpecial => Localize.Text("Human-Specific Actions"),
@@ -1626,9 +1620,6 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
     private static ushort NormalizeHumanModelId(ushort modelId)
         => modelId % 10 == 4 ? (ushort)(modelId - 3) : modelId;
 
-    private static bool IsFemaleHumanModel(ushort modelId)
-        => (NormalizeHumanModelId(modelId) / 100) % 2 == 0;
-
     private static readonly ushort[] HumanRaceFilterModelIds =
     [
         0,
@@ -1690,7 +1681,9 @@ public record class ActionTimelineSelectorEntry(
 public enum ActionLibraryCategory
 {
     Emotes,
+    Skills,
     PlayerSkills,
+    NonPlayerSkills,
     NpcActions,
     Monsters,
     OtherCombat,
@@ -1703,7 +1696,6 @@ public enum ActionLibraryCategory
 public enum NpcActionSubtype
 {
     All,
-    NonPlayerSkills,
     Ambient,
     Cutscene,
     HumanSpecial,

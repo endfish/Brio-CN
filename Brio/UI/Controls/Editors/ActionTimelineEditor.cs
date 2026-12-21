@@ -45,7 +45,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     {
         if(_globalTimelineSelector.SoftSelectionChanged && _globalTimelineSelector.SoftSelected != null)
         {
-            if(_isBaseMode)
+            if(_isBaseMode && !_globalTimelineSelector.NeedsBlendSlot(_globalTimelineSelector.SoftSelected))
             {
                 _capability.SlotedBaseAnimation = _globalTimelineSelector.SoftSelected.TimelineId;
             }
@@ -63,7 +63,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 selected.TimelineId,
                 playbackContext);
 
-            if(_isBaseMode)
+            if(_isBaseMode && !_globalTimelineSelector.NeedsBlendSlot(selected))
             {
                 _capability.SlotedBaseAnimation = selected.TimelineId;
                 if(_startAnimationOnSelect)
@@ -72,7 +72,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             else
             {
                 _capability.SlotedBlendAnimation = selected.TimelineId;
-                ApplyBlend(_capability);
+                if(!_isBaseMode || _startAnimationOnSelect)
+                    ApplyBlend(_capability);
             }
 
             // Close popup if not pinned

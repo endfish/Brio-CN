@@ -33,7 +33,7 @@ public abstract class GamePathSelector(string id) : Selector<GamePathEntry>(id)
 
     protected override bool Filter(GamePathEntry item, string search)
     {
-        if(_metadataOnly && item.Metadata is null)
+        if(_metadataOnly && item.Metadata is null && item.Info.ModelName is null)
             return false;
 
         if(string.IsNullOrWhiteSpace(search))

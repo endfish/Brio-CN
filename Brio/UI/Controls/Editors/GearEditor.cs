@@ -521,7 +521,8 @@ public class GearEditor()
 
         using(ImRaii.PushId(slot.ToString()))
         {
-            ImGui.Text(global::Brio.Resources.Localize.Format("{0}: {1}", global::Brio.Resources.Localize.Text(slot.ToString()), model?.Name ?? global::Brio.Resources.Localize.Text("Unknown")));
+            GearSelector.DrawPropName(Localize.Format("{0}: {1}", Localize.Text(slot.ToString()),
+                model?.Name ?? $"{equip.Id} / {equip.Type} / {equip.Variant}"));
 
             if(ImBrio.BorderedGameIcon("##icon", model?.Icon ?? 0, fallback, size: IconSize))
             {
