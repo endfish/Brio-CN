@@ -23,6 +23,8 @@ public unsafe class BGOObject : WorldObject
                 var info = GameDataProvider.Instance.PathDatabase.GetPathDataByPath(Path);
                 if(info != null)
                     FriendlyName = info.Name;
+                else if(Localize.GetNullable($"worldModels.{Path}") is { } name)
+                    FriendlyName = name;
                 return field = System.IO.Path.GetFileNameWithoutExtension(Path);
             }
             else

@@ -2,6 +2,7 @@
 using Brio.Game.Actor.Appearance;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using Lumina.Excel.Sheets;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -34,24 +35,15 @@ public class ModelDatabase
             }
         }
 
-        // From JSON
-        var knownEntries = _resourceProvider.GetResourceDocument<List<PropsFileEntry>>("Data.Props.json");
-        knownEntries = [.. knownEntries.GroupBy(x => x.Name).Select(g => g.First())];
-        foreach(var item in knownEntries)
+        // A name can refer to many models. Keep alternate labels for a single model together.
+        var props = _resourceProvider.GetResourceDocument<List<PropsFileEntry>>("Data.Props.json")
+            .Concat(_resourceProvider.GetResourceDocument<List<PropsFileEntry>>("Data.AdditionalProps.json"));
+        foreach(var group in props.GroupBy(entry => entry.ParseModel()))
         {
-            ushort[] result = [.. item.Id.Split(", ").Select(ushort.Parse)];
-            if(result.Length > 2)
-            {
-                WeaponModelId weaponItem = new() { Id = result[0], Type = result[1], Variant = (byte)result[2] };
-                var modelInfo = new ModelInfo(weaponItem.Value, 0, $"{item.Name}\n{item.Description}", 0, ActorEquipSlot.Prop, null);
-                AddModel(modelInfo);
-            }
-            else
-            {
-                EquipmentModelId actualItem = new() { Id = result[0], Variant = (byte)result[1] };
-                var modelInfo = new ModelInfo(actualItem.Value, 0, $"{item.Name}\n{item.Description}", 0, ActorEquipSlot.Prop, null);
-                AddModel(modelInfo);
-            }
+            var prop = new PropInfo(group.Key.Number,
+                [.. group.Select(item => item.Name.Trim()).Distinct()],
+                [.. group.Select(item => item.Description).OfType<string>().Where(d => d.Length > 0).Distinct()]);
+            AddModel(new ModelInfo(group.Key.Value, 0, prop.Names[0], 0, ActorEquipSlot.Prop, null) { Prop = prop });
         }
 
         // Special
@@ -93,7 +85,11 @@ public class ModelDatabase
         _modelLookupTable.Add(info.ModelId, info);
     }
 
-    public record class ModelInfo(ulong ModelId, uint ItemId, string Name, uint Icon, ActorEquipSlot Slots, Item? Item);
+    public record class ModelInfo(ulong ModelId, uint ItemId, string OriginalName, uint Icon, ActorEquipSlot Slots, Item? Item)
+    {
+        public PropInfo? Prop { get; init; }
+        public string Name => Prop?.DisplayName ?? OriginalName;
+    }
 
     private class PropsFileEntry
     {
@@ -101,6 +97,19 @@ public class ModelDatabase
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public string? Slot { get; set; }
+
+        public (ulong Value, string Number) ParseModel()
+        {
+            var parts = Id.Split(',', StringSplitOptions.TrimEntries).Select(ushort.Parse).ToArray();
+            return parts switch
+            {
+                [var id, var type, var variant] =>
+                    (new WeaponModelId { Id = id, Type = type, Variant = variant }.Value, $"{id}/{type}/{variant}"),
+                [var id, var variant] =>
+                    (new EquipmentModelId { Id = id, Variant = checked((byte)variant) }.Value, $"{id}/{variant}"),
+                _ => throw new FormatException($"Invalid prop model: {Id}"),
+            };
+        }
     }
 
 }

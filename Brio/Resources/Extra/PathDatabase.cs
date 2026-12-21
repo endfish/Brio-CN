@@ -140,7 +140,12 @@ public sealed class PathMetaExport
     [Key(1)] public PathStore DB { get; set; } = new();
 }
 
-public readonly record struct GamePathInfo(string Path, string DisplayName, string Expansion, string Subtype, string AssetType);
+public readonly record struct GamePathInfo(string Path, string DefaultName, string Expansion, string Subtype, string AssetType)
+{
+    public string? NameKey { get; init; }
+    public string? ModelName => NameKey == null ? null : Localize.GetNullable(NameKey);
+    public string DisplayName => ModelName is { } name ? $"{name} ({System.IO.Path.GetFileNameWithoutExtension(Path)})" : DefaultName;
+}
 
 public sealed partial class PathIndex
 {
@@ -317,13 +322,17 @@ public sealed partial class PathIndex
         var fileName = Path.GetFileNameWithoutExtension(path);
         var assetType = GetAssetType(fileName);
         var localizedAssetType = global::Brio.Resources.Localize.Text(assetType);
+        var nameKey = $"worldModels.{path}";
 
         return new GamePathInfo(
             path,
             $"{localizedAssetType} [{fileName}]",
             global::Brio.Resources.Localize.Text(expansion),
             global::Brio.Resources.Localize.Text(subtype),
-            localizedAssetType);
+            localizedAssetType)
+        {
+            NameKey = Localize.GetNullable(nameKey) != null ? nameKey : null,
+        };
     }
 
     private static string GetAssetType(string fileName)
