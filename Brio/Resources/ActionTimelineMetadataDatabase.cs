@@ -64,6 +64,7 @@ public sealed record ActionTimelineMetadata(
     ];
 
     public bool HasExactContexts => Contexts.Count > 0;
+    public NpcActionInfo? Npc { get; init; }
     public bool HasHumanContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Human);
     public bool HasMonsterContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Monster);
     public bool HasDemihumanContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Demihuman);
@@ -90,6 +91,42 @@ public sealed record ActionTimelineMetadata(
     public bool Supports(ActionTimelineContext context) => Contexts.Contains(context);
 
     public bool CanEmulateOnHuman => HasHumanContexts;
+
+    // Resource restriction, independent of the actor selected in the UI.
+    public bool RequiresNpcModel => Npc != null && HasExactContexts && !Contexts.Any(c =>
+        c.ModelKind == ActionTimelineModelKind.Human && c.AnimationVariant == 1
+        && Array.IndexOf(StandardPlayableHumanModels, c.ModelId) >= 0);
+
+    public ActionTimelineContext? ResolveHumanPlayback(ActionTimelineContext actor, bool allowCrossRace,
+        ActionTimelineContext? preferred = null)
+    {
+        if(actor.ModelKind != ActionTimelineModelKind.Human || actor.ModelId == 0 || Supports(actor))
+            return null;
+
+        if(allowCrossRace && preferred is { ModelKind: ActionTimelineModelKind.Human } manual && Supports(manual))
+            return manual;
+
+        // A special NPC variant can share the actor's exact body. Do not normalize
+        // cNN04 to cNN01 here, even though the two share a race filter in the UI.
+        if(Npc != null)
+        {
+            foreach(var c in Contexts)
+                if(c.ModelKind == actor.ModelKind && c.ModelId == actor.ModelId
+                    && c.AnimationVariant is > 1 and <= byte.MaxValue)
+                    return c;
+        }
+
+        if(!allowCrossRace)
+            return null;
+
+        return Contexts.Where(c => c.ModelKind == ActionTimelineModelKind.Human)
+            .OrderBy(c => c.ModelId / 100 % 2 == actor.ModelId / 100 % 2 ? 0 : 1)
+            .ThenBy(c => c.ModelId % 10 == 1 ? 0 : 1)
+            .ThenBy(c => c.ModelId)
+            .ThenBy(c => c.AnimationVariant)
+            .Select(c => (ActionTimelineContext?)c)
+            .FirstOrDefault();
+    }
 }
 
 public sealed class ActionTimelineMetadataDatabase
@@ -103,6 +140,10 @@ public sealed class ActionTimelineMetadataDatabase
     }
 
     private readonly FrozenDictionary<uint, ActionTimelineMetadata> _metadata;
+    private readonly ILookup<ActionTimelineContext, NpcActionModel> _npcModels;
+
+    internal IEnumerable<NpcActionModel> GetNpcModels(ActionTimelineMetadata metadata)
+        => metadata.Contexts.SelectMany(context => _npcModels[context]);
 
     public int IndexedTimelineCount { get; }
     public int TimelineCount => _metadata.Count;
@@ -122,6 +163,7 @@ public sealed class ActionTimelineMetadataDatabase
 
         LoadContexts(resourceProvider, builders);
         ApplyExcelReferences(gameDataProvider, builders);
+        var npcCatalog = new NpcActionCatalog(gameDataProvider, resourceProvider);
 
         foreach(var builder in builders.Values)
         {
@@ -151,7 +193,12 @@ public sealed class ActionTimelineMetadataDatabase
                     .OrderBy(context => context.ModelKind)
                     .ThenBy(context => context.ModelId)
                     .ThenBy(context => context.AnimationVariant)
-                    .ToArray()));
+                    .ToArray())
+            {
+                Npc = npcCatalog.Find(builder.Key, builder.Categories),
+            });
+
+        _npcModels = NpcActionModel.Index(gameDataProvider, _metadata.Values);
     }
 
     public bool TryGet(uint timelineId, out ActionTimelineMetadata metadata)
@@ -201,7 +248,8 @@ public sealed class ActionTimelineMetadataDatabase
         if(key.StartsWith("event_base/", StringComparison.OrdinalIgnoreCase))
             return ActionTimelineCategory.AmbientNpc;
 
-        if(key.StartsWith("event/", StringComparison.OrdinalIgnoreCase))
+        if(key.StartsWith("event/", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("inn_event/", StringComparison.OrdinalIgnoreCase))
             return ActionTimelineCategory.Cutscene;
 
         if(key.StartsWith("human_sp/", StringComparison.OrdinalIgnoreCase))

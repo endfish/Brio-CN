@@ -18,7 +18,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelChara = Lumina.Excel.Sheets.ModelChara;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using static Brio.Game.Actor.ActionTimelineService;
 using static Brio.Game.Actor.ActorRedrawService;
 
@@ -96,7 +95,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 if(!CanUseCrossRaceAnimationEmulation || !TryGetLiveCharacter(out var character)
                     || GetAnimationContext() is not { } native)
                     return;
-                if(!_crossRaceAnimations.SetContext(character, native, null))
+                if(!HasAnimationContextOverride && !_crossRaceAnimations.SetContext(character, native, null))
                 {
                     RejectPlayback(0, "The cross-race animation loader could not be initialized. See the log for details.");
                     return;
@@ -441,7 +440,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
     public bool PrepareAnimationContext(ushort timelineId)
     {
-        if(!_gPoseService.IsGPosing || _drawObjectInvalidated || !TryGetLiveCharacter(out _))
+        if(!_gPoseService.IsGPosing || _drawObjectInvalidated || !TryGetLiveCharacter(out var character))
             return false;
         if(IsFacialTimeline(timelineId))
         {
@@ -449,20 +448,30 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 _crossRaceAnimations.MarkNativeTimeline(Actor.ObjectAddress, faceData.ActionTimelineMetadata.Get(timelineId).Key);
             return true;
         }
-        if(!CrossRaceAnimationEmulationEnabled)
+        var crossRace = CrossRaceAnimationEmulationEnabled;
+        var preferred = _configuredAnimationTimeline == timelineId ? _configuredAnimationContext : null;
+        ActionTimelineContext? context = null;
+        if(Brio.TryGetService<GameDataProvider>(out var data)
+            && data.ActionTimelineMetadata.TryGet(timelineId, out var metadata)
+            && (crossRace || metadata.Npc != null)
+            && GetAnimationContext() is { ModelKind: ActionTimelineModelKind.Human } native)
+        {
+            context = metadata.ResolveHumanPlayback(native, crossRace, preferred);
+            if(!crossRace && context != null)
+            {
+                // Re-evaluate on each playback, including manual IDs and after redraw.
+                // Do not enable cross-race playback or rebind this pack to a new body.
+                if(_crossRaceAnimations.SetContext(character, native, context, metadata.Key))
+                    return true;
+
+                RestoreAnimationContext();
+                return RejectPlayback(timelineId, "The NPC animation variant could not be loaded for this model.");
+            }
+        }
+        if(!crossRace)
         {
             RestoreAnimationContext();
             return true;
-        }
-        var context = _configuredAnimationTimeline == timelineId ? _configuredAnimationContext : null;
-        if(context is null && GetAnimationContext() is { ModelKind: ActionTimelineModelKind.Human } native
-            && Brio.TryGetService<GameDataProvider>(out var data)
-            && data.ActionTimelineMetadata.TryGet(timelineId, out var metadata) && !metadata.Supports(native))
-        {
-            context = metadata.Contexts.Where(c => c.ModelKind == ActionTimelineModelKind.Human)
-                .OrderBy(c => c.ModelId / 100 % 2 == native.ModelId / 100 % 2 ? 0 : 1)
-                .ThenBy(c => c.ModelId % 10 == 1 ? 0 : 1).ThenBy(c => c.ModelId).ThenBy(c => c.AnimationVariant)
-                .Select(c => (ActionTimelineContext?)c).FirstOrDefault();
         }
         return ApplyAnimationContext(context)
             || RejectPlayback(timelineId, "The selected cross-race playback context could not be applied. See the log for details.");

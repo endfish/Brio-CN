@@ -40,6 +40,7 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
         public readonly ConcurrentDictionary<(int, string), byte> Failures = new();
         public readonly ConcurrentDictionary<string, byte> NativeTimelines = new(StringComparer.Ordinal);
         public ActionTimelineContext? Playback;
+        public string? AutomaticKey;
         public volatile bool Destroyed;
         public volatile bool Cancelled;
     }
@@ -111,7 +112,12 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
     }
 
     public bool SetContext(ICharacter actor, ActionTimelineContext native, ActionTimelineContext? playback)
+        => SetContext(actor, native, playback, null);
+
+    internal bool SetContext(ICharacter actor, ActionTimelineContext native, ActionTimelineContext? playback, string? automaticKey)
     {
+        if(automaticKey != null && (automaticKey.Length == 0 || playback?.ModelId != native.ModelId))
+            return false;
         if(!IsAvailable || !_gpose.IsGPosing || native.ModelKind != ActionTimelineModelKind.Human || native.ModelId == 0
             || (playback is { } context && (context.ModelKind != ActionTimelineModelKind.Human
                 || context.AnimationVariant > byte.MaxValue || context.ModelId == 0)))
@@ -119,14 +125,17 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
         var drawObject = actor.GetCharacterBase();
         if(drawObject is null || drawObject->CharacterBase.GetModelType() != CharacterBase.ModelType.Human)
             return false;
-        if(!EnsureModelHook((nint)drawObject))
+        // A same-body request only needs the animation variant, never a different model getter.
+        if(automaticKey == null && !EnsureModelHook((nint)drawObject))
             return false;
         var session = _sessions.GetOrAdd((nint)drawObject, _ => new(actor.Address, actor.ObjectIndex, native));
         lock(session.Sync)
         {
             if(session.Destroyed || session.Actor != actor.Address)
                 return false;
-            var changed = session.Cancelled || session.Playback != (playback == native ? null : playback);
+            var changed = session.Cancelled || session.AutomaticKey != automaticKey
+                || session.Playback != (playback == native ? null : playback);
+            session.AutomaticKey = automaticKey;
             if(session.Cancelled)
                 session.Native = native;
             session.Playback = playback == native ? null : playback;
@@ -183,7 +192,11 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
     {
         foreach(var session in _sessions.Values)
             if(session.Actor == actor)
-                lock(session.Sync) session.Playback = null;
+                lock(session.Sync)
+                {
+                    session.Playback = null;
+                    session.AutomaticKey = null;
+                }
     }
 
     public void Remove(nint actor)
@@ -217,6 +230,14 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
         }
     }
 
+    private static bool MatchesTimeline(ReadOnlySpan<char> path, string key)
+    {
+        if(path.EndsWith(".pap", StringComparison.OrdinalIgnoreCase))
+            path = path[..^4];
+        return path.EndsWith(key, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == key.Length || path[path.Length - key.Length - 1] == '/');
+    }
+
     private nint LoadAnimationCore(nint drawObject, nint result, int animationType,
         nint name, uint weapon1, uint weapon2, uint resourceType)
     {
@@ -239,7 +260,11 @@ public sealed unsafe class CrossRaceAnimationService : IDisposable
             var facial = animationType is 3 or 4 || session.NativeTimelines.ContainsKey(requestName)
                 || requestName.StartsWith("facial/", StringComparison.Ordinal)
                 || requestName.StartsWith("speak/", StringComparison.Ordinal);
-            var playback = facial || session.Cancelled || _disposed ? null : session.Playback;
+            // Automatic same-body variants belong to one motion pack only. A nested
+            // load, another slot or an idle request must keep the actor's own variant.
+            var otherPack = session.AutomaticKey is { } key
+                && (session.Playback?.ModelId != session.Native.ModelId || !MatchesTimeline(requestName, key));
+            var playback = facial || otherPack || session.Cancelled || _disposed ? null : session.Playback;
             _scope = playback is { } donor ? new(this, drawObject, donor.ModelId) : null;
             var variant = playback?.AnimationVariant
                 ?? (facial || (previousScope is { } outer && outer.Service == this && outer.DrawObject == drawObject)
