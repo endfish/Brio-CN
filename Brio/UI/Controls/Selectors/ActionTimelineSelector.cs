@@ -675,7 +675,10 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
         DrawQuickLibraryCategoryTabs();
         if(IsFaceList && _faces.IsAvailable(_playbackCapability)) return;
         if(_libraryCategory == ActionLibraryCategory.NpcActions)
+        {
             DrawNpcFilters(stableRowWidth);
+            DrawNpcPropControls(stableRowWidth);
+        }
 
         if(_libraryCategory == ActionLibraryCategory.Mods
             && _modActions.Count == 0
@@ -1038,6 +1041,7 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
                 ImGui.EndCombo();
             }
             changed |= ImGui.Checkbox(Localize.Text("Only actions with prop hints"), ref _npcWithProps);
+            changed |= ImGui.Checkbox(Localize.Text("Only actions with hand props###npc_hand_props"), ref _npcWithHandProps);
             changed |= ImGui.Checkbox(Localize.Text("Referenced in cutscenes"), ref _npcInScenes);
         }
 
@@ -1100,6 +1104,7 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
             _npcUse = NpcUse.All;
             _npcRace = 0;
             _npcWithProps = false;
+            _npcWithHandProps = false;
             _npcInScenes = false;
             _compatibilityFilter = ActionCompatibilityFilter.All;
             _onlyRaceRestricted = false;
@@ -1256,6 +1261,7 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
             return true;
 
         if(IsNpcRow(item) && (item.Metadata.Npc!.Matches(item.Metadata, search)
+            || MatchesHandProps(item.Metadata, search)
             || (item.Metadata.RequiresNpcModel && Localize.Text("Dedicated model").Contains(search, StringComparison.OrdinalIgnoreCase))))
             return true;
 
@@ -1302,7 +1308,8 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
             || item.Metadata.Npc is not { } npc
             || (_npcUse != NpcUse.All && (npc.Uses & _npcUse) == 0)
             || (_npcInScenes && npc.Scenes.Length == 0)
-            || (_npcWithProps && npc.Prop == null && GetAnnotation(item.TimelineId).Props.Count == 0))
+            || (_npcWithHandProps && !HasHandProps(item.Metadata))
+            || (_npcWithProps && npc.Prop == null && !HasHandProps(item.Metadata) && GetAnnotation(item.TimelineId).Props.Count == 0))
             return false;
 
         var categories = item.Metadata.Categories;

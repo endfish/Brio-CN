@@ -1,4 +1,5 @@
 ﻿using Brio.Capabilities.Actor;
+using Brio.Game.Actor;
 using Brio.Game.Actor.Appearance;
 using Brio.Game.Types;
 using Brio.Resources;
@@ -27,6 +28,7 @@ public class GearEditor()
 
     public unsafe bool _mainProp = false;
     public unsafe bool _offHandProp = false;
+    private ActionProps? _lastActionProps;
 
     private const ActorEquipSlot _weaponSlots = ActorEquipSlot.MainHand | ActorEquipSlot.OffHand;
     private const ActorEquipSlot _propSlots = ActorEquipSlot.Prop;
@@ -63,6 +65,18 @@ public class GearEditor()
         }
 
         ImGui.Spacing();
+
+        capability.Actor.TryGetCapability<ActionTimelineCapability>(out var timeline);
+        var applied = timeline?.PropSession?.Applied;
+        if(_lastActionProps != applied)
+        {
+            _lastActionProps = applied;
+            var models = GameDataProvider.Instance.ModelDatabase;
+            _mainProp = models.GetModelById(currentAppearance.Weapons.MainHand, _propSlots)?.Prop != null;
+            _offHandProp = models.GetModelById(currentAppearance.Weapons.OffHand, _propSlots)?.Prop != null;
+        }
+        if(timeline?.PropSession != null)
+            ActionTimelineSelector.DrawRememberProps(timeline, inGear: true);
 
         var slotSizes = ImGui.GetContentRegionAvail() / new Vector2(2, 1f);
 

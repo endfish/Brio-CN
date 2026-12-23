@@ -1,3 +1,4 @@
+using Brio.Game.Actor;
 using Brio.Resources;
 using Brio.Services;
 using Brio.UI.Controls.Stateless;
@@ -96,7 +97,16 @@ public partial class ActionTimelineSelector
     private void DrawNpcRow(ActionTimelineSelectorEntry item, ActionTimelineAnnotation annotation)
     {
         var npc = item.Metadata.Npc!;
+        var preference = Preference(item.Metadata);
+        var hands = ActionPropPreference.Resolve(item.Metadata, preference);
+        var iconStart = ImGui.GetCursorScreenPos();
         ImBrio.BorderedGameIcon("icon", item.Icon, "Images.ActionTimeline.png", flags: ImGuiButtonFlags.None, size: IconSize * 0.92f);
+        if(hands != null)
+        {
+            var color = preference is { Custom: not null, Selected: null } ? ImGuiCol.PlotHistogram : ImGuiCol.CheckMark;
+            var center = iconStart + IconSize * 0.75f;
+            ImGui.GetWindowDrawList().AddCircleFilled(center, ImGui.GetTextLineHeight() * 0.22f, ImGui.GetColorU32(color));
+        }
         ImGui.SameLine();
         var width = Math.Max(1, ImGui.GetContentRegionAvail().X - 1);
         var title = npc.Uses == NpcUse.Unknown && !string.IsNullOrWhiteSpace(annotation.PrimaryNote)
@@ -105,7 +115,9 @@ public partial class ActionTimelineSelector
         var use = NpcActionInfo.Label(_npcUse == NpcUse.All ? npc.PrimaryUse : _npcUse);
         var slot = NeedsBlendSlot(item) || _showBlendable ? Localize.Text("Blend slot") : Localize.Text("Base Animation");
         var details = $"{use} · {slot}";
-        if(npc.PropLabel is { } prop)
+        if(hands is { } pair)
+            details = $"{PropDescription(pair)} · {details}";
+        else if(npc.PropLabel is { } prop)
             details += $" · {prop}";
         if(npc.Scenes.Length > 0)
             details += $" · {Localize.Text("Cutscene link")}";
@@ -190,7 +202,13 @@ public partial class ActionTimelineSelector
         lines.Add(Localize.Format("Purposes: {0}", string.Join(" / ", npc.Labels())));
         if(item.Metadata.RequiresNpcModel)
             AddNpcModels(item.Metadata, lines);
-        if(npc.PropLabel is { } prop)
+        var preference = Preference(item.Metadata);
+        if(ActionPropPreference.Resolve(item.Metadata, preference) is { } pair)
+        {
+            var label = preference is { Custom: not null, Selected: null } ? Localize.Text("Saved pair") : Localize.Text("Hand props");
+            lines.Add($"{label} · {PropDescription(pair, true)}");
+        }
+        else if(npc.PropLabel is { } prop)
             lines.Add(Localize.Format("Possible prop or setting: {0} (not added automatically)", prop));
         if(NeedsBlendSlot(item) && !_showBlendable)
             lines.Add(Localize.Text("This action uses the blend slot and keeps the current base animation."));
