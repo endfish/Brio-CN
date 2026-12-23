@@ -11,11 +11,12 @@ public enum FaceControl
     JawOpening, MouthCorners, Pucker, UpperLip, Eyelids, Squint, BrowHeight, InnerBrow, TongueExtension,
     LowerLip, UpperLipRoll, LowerLipRoll, LipBite, LowerEyelid, InnerEyeCorner, OuterEyeCorner, BrowArch, BrowTail,
     CheekLift, CheekVolume, NoseFlare, NoseTip, JawForward, JawSide,
+    LipCurve, TongueBend, TongueSide, GazeHeight, GazeSide, Convergence,
 }
 
 public sealed class FaceControlValues
 {
-    private const int ControlCount = (int)FaceControl.JawSide + 1;
+    private const int ControlCount = (int)FaceControl.Convergence + 1;
     public float[] Left { get; set; } = CreateSide();
     public float[] Right { get; set; } = CreateSide();
     private static float[] CreateSide()
@@ -48,12 +49,15 @@ public sealed class FaceControlValues
     }
 
     public static bool IsShared(FaceControl control) => control is FaceControl.JawOpening or FaceControl.JawForward
-        or FaceControl.JawSide or FaceControl.TongueExtension or FaceControl.LipBite or FaceControl.NoseTip;
+        or FaceControl.JawSide or FaceControl.TongueExtension or FaceControl.LipBite or FaceControl.NoseTip
+        or FaceControl.TongueBend or FaceControl.TongueSide or FaceControl.Convergence;
     internal static bool IsAperture(FaceControl control) => control is FaceControl.JawOpening or FaceControl.Eyelids;
     public static float Maximum(FaceControl control) => control switch
     {
         FaceControl.JawOpening or FaceControl.Eyelids => 1f,
         FaceControl.TongueExtension => 1.4f,
+        FaceControl.TongueBend or FaceControl.TongueSide or FaceControl.LipCurve
+            or FaceControl.GazeHeight or FaceControl.GazeSide or FaceControl.Convergence => 1.3f,
         FaceControl.LipBite or FaceControl.JawForward or FaceControl.JawSide => 1f,
         FaceControl.UpperLip or FaceControl.LowerLip or FaceControl.MouthCorners or FaceControl.Pucker => 3f,
         FaceControl.LowerEyelid or FaceControl.Squint
@@ -187,6 +191,9 @@ public sealed class FacePoseSolver
         var names = boneNames.ToHashSet(StringComparer.Ordinal);
         var available = new HashSet<FaceControl>();
         if(!names.Contains("j_f_eye_l") || !names.Contains("j_f_eye_r")) return available;
+        available.UnionWith([FaceControl.GazeHeight, FaceControl.GazeSide, FaceControl.Convergence]);
+        if(names.Any(IsLip)) available.Add(FaceControl.LipCurve);
+        if(names.Contains("j_f_bero_03")) available.UnionWith([FaceControl.TongueSide, FaceControl.TongueBend]);
         if(names.Contains("j_f_ago"))
         {
             available.UnionWith([FaceControl.JawForward, FaceControl.JawSide]);
@@ -337,6 +344,29 @@ public sealed class FacePoseSolver
                 t.Rotation = Quaternion.Normalize(jawRotation * t.Rotation);
             }
             if(IsLowerLip(name)) t.Position -= _up * lipCorrection;
+            // Bend after opening the jaw, in face space. Keep the tongue base anchored.
+            if(TongueSegment(name) is 2 or 3)
+            {
+                var tip = TongueSegment(name) == 3;
+                var bend = controls.Get(FaceControl.TongueBend, "");
+                var side = controls.Get(FaceControl.TongueSide, "");
+                if(bend != 0 || side != 0)
+                {
+                    t.Position += _width * (tip ? 1f : .28f) * (.30f * bend * _up - .33f * side * _left);
+                    var axis = Vector3.Cross(_forward, bend * _up - side * _left);
+                    var angle = axis.Length() * (tip ? .72f : .28f);
+                    if(angle > .00001f)
+                        t.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), angle) * t.Rotation);
+                }
+            }
+            if(name is "j_f_eye_l" or "j_f_eye_r")
+            {
+                var vertical = controls.Get(FaceControl.GazeHeight, name);
+                var horizontal = controls.Get(FaceControl.GazeSide, name) + Side(name) * controls.Get(FaceControl.Convergence, "");
+                var axis = Vector3.Cross(_forward, vertical * _up - horizontal * _left);
+                if(axis.LengthSquared() > .00000001f)
+                    t.Rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), .58f * axis.Length()) * t.Rotation);
+            }
             if(IsUpperLid(name))
             {
                 var left = Side(name) > 0;
@@ -405,6 +435,9 @@ public sealed class FacePoseSolver
         var side = Side(name);
         var cornerWeight = Math.Clamp(MathF.Abs(x) / (_width * .48f), 0, 1);
         var smile = controls.Get(FaceControl.MouthCorners, name);
+        var curve = controls.Get(FaceControl.LipCurve, name);
+        if(curve != 0)
+            t.Position += _up * (_width * .042f * curve * MathF.Cos(MathF.Tau * cornerWeight));
         var pucker = controls.Get(FaceControl.Pucker, name);
         t.Position += _width * cornerWeight * smile * (.075f * _up + .025f * side * _left)
             + pucker * (_width * .08f * _forward - .15f * x * _left);

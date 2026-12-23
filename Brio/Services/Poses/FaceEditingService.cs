@@ -13,7 +13,7 @@ using static Brio.Game.Actor.ActionTimelineService;
 
 namespace Brio.Services.Poses;
 
-public sealed class FaceEditingService : IDisposable
+public sealed partial class FaceEditingService : IDisposable
 {
     private readonly EntityManager _entities;
     private readonly GPoseService _gpose;
@@ -33,7 +33,7 @@ public sealed class FaceEditingService : IDisposable
     public FacePoseSolver? Rig { get; private set; }
     public FaceControlValues Values { get; private set; } = new();
     public bool IsBound => Rig is not null && IsLive() && ReferenceEquals(_entities.SelectedEntity, _target!.Value.Capability.Entity);
-    internal bool HasPendingEdit => _capture || _pendingValues is not null || _stored is not null;
+    internal bool HasPendingEdit => _capture || _pendingValues is not null || _stored is not null || _library is not null;
     internal bool IsPendingFor(PosingCapability capability) => _target?.Capability == capability && HasPendingEdit;
     internal bool CaptureFailed { get; private set; }
     internal int ReferenceRevision { get; private set; }
@@ -101,7 +101,7 @@ public sealed class FaceEditingService : IDisposable
 
     public bool Capture()
     {
-        if(GetTarget() is not { } target || _stored is not null) return false;
+        if(GetTarget() is not { } target || _stored is not null || _library is not null) return false;
         End();
         _target = target;
         _capture = true;
@@ -116,7 +116,7 @@ public sealed class FaceEditingService : IDisposable
 
     public bool Apply(FaceControlValues values)
     {
-        if(GetTarget() is not { } target || _stored is not null) return false;
+        if(GetTarget() is not { } target || _stored is not null || _library is not null) return false;
         if(_target != target)
         {
             if(values.IsZero) return false;
@@ -156,6 +156,7 @@ public sealed class FaceEditingService : IDisposable
 
     internal void ProcessComposedFace(Skeleton skeleton, Func<Bone, Transform, bool> writeDelta)
     {
+        HoldExpression(skeleton, writeDelta);
         if(!HasPendingEdit || _target is not { } target || !ReferenceEquals(target.Skeleton, skeleton))
             return;
         if(GetTarget() != target)
@@ -173,6 +174,11 @@ public sealed class FaceEditingService : IDisposable
             return;
         }
 
+        if(_library is { } request)
+        {
+            ApplyLibrary(target, head.LastRawTransform, request, writeDelta);
+            return;
+        }
         if(_stored is { } stored)
         {
             ApplyStored(target, head.LastRawTransform, stored, writeDelta);
@@ -269,6 +275,7 @@ public sealed class FaceEditingService : IDisposable
             var delta = desired.CalculateDiff(previous);
             if(WriteDelta(target, bone, id, delta, writeDelta))
             {
+                UpdateHeldBone(target, bone, _head.LastRawTransform);
                 if(desired.IsApproximatelySame(Transform.Identity)) _offsets.Remove(id);
                 else _offsets[id] = desired;
             }
@@ -299,9 +306,9 @@ public sealed class FaceEditingService : IDisposable
         _commit = _finishStored = true;
     }
 
-    private bool WriteDelta(Target target, Bone bone, BonePoseInfoId id, Transform delta, Func<Bone, Transform, bool> writeDelta)
+    private bool WriteDelta(Target target, Bone bone, BonePoseInfoId id, Transform delta, Func<Bone, Transform, bool> writeDelta, bool includeScale = false)
     {
-        delta.Filter(TransformComponents.Position | TransformComponents.Rotation);
+        if(!includeScale) delta.Filter(TransformComponents.Position | TransformComponents.Rotation);
         if(!PoseGeometry.IsFinite(delta) || delta.IsApproximatelySame(Transform.Identity)) return false;
         if(!_hasUndoBaseline)
         {
@@ -353,6 +360,8 @@ public sealed class FaceEditingService : IDisposable
 
     private void RejectFrame()
     {
+        if(_library is { } request) request.Session.Failed = true;
+        _library = null;
         _capture = false;
         Values = _inputStart ?? Values;
         _pendingValues = _inputStart = null;
@@ -394,6 +403,7 @@ public sealed class FaceEditingService : IDisposable
         _target = null;
         _head = null;
         _bones = [];
+        _library = null;
         _offsets.Clear();
         _pendingValues = _inputStart = null;
         _stored = null;
@@ -404,7 +414,11 @@ public sealed class FaceEditingService : IDisposable
 
     private void OnGPose(bool active)
     {
-        if(!active) End();
+        if(!active)
+        {
+            End();
+            _faceSessions?.Clear();
+        }
     }
 
     public void Dispose()

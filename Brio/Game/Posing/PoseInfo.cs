@@ -11,6 +11,7 @@ namespace Brio.Game.Posing;
 public class PoseInfo
 {
     private readonly Dictionary<BonePoseInfoId, BonePoseInfo> _poses = [];
+    internal int FaceRevision { get; private set; }
 
     public BonePoseInfo GetPoseInfo(BonePoseInfoId id)
     {
@@ -46,14 +47,16 @@ public class PoseInfo
 
     public void Clear(Predicate<BonePoseInfoId>? predicate = null)
     {
+        var faceCleared = predicate == null;
         foreach(var pose in _poses)
         {
             if(predicate == null || predicate(pose.Key))
             {
-
+                faceCleared |= pose.Key.BoneName.StartsWith("j_f_", StringComparison.Ordinal);
                 pose.Value.ClearStacks();
             }
         }
+        if(faceCleared) FaceRevision++;
     }
 
     public PoseInfo Clone(Predicate<BonePoseInfoId>? predicate = null)

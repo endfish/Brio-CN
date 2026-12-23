@@ -23,6 +23,7 @@ public class Skeleton : IDisposable
     public unsafe GameSkeleton* GameSkeleton { get; init; }
 
     public List<Bone> Bones { get; set; } = [];
+    internal FaceSkeleton? Face { get; }
 
     public List<Skeleton> Attachments
     {
@@ -129,6 +130,8 @@ public class Skeleton : IDisposable
         foreach(var partial in Partials)
         {
             partial.SealToBoneArray();
+            if(partial.GetBone("j_f_face") is not null)
+                Face ??= FaceSkeleton.Read(partial);
         }
 
         IsValid = true;

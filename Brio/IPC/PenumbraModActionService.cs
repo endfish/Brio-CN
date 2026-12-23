@@ -58,6 +58,13 @@ public sealed class PenumbraModActionService
         return _cachedActions;
     }
 
+    internal string ResolveFacePath(ushort objectIndex, string path)
+    {
+        if(_penumbraService.AllowIntegration && _penumbraService.IsAvailable && _getEnabledState.Invoke())
+            return _resolveGameObjectPath.Invoke(path, objectIndex);
+        return path;
+    }
+
     private void Refresh(ushort objectIndex, ActionTimelineContext? actorContext)
     {
         try

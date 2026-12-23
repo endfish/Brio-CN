@@ -1,5 +1,6 @@
 ﻿using Brio.Capabilities.Actor;
 using Brio.Game.Actor;
+using Brio.Services.Poses;
 using Brio.UI.Controls.Selectors;
 using Brio.UI.Controls.Stateless;
 using Brio.UI.Widgets.Core;
@@ -34,6 +35,8 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
     Vector3 cameraVector3;
     public override void DrawBody()
     {
+        Capability.Actor.TryGetCapability<ActionTimelineCapability>(out var actionTimeline);
+        _expressionSelector.SetActor(actionTimeline);
         _expressionSelector.DrawAsWindow();
 
         HandleExpressionSelectorChanges();
@@ -62,12 +65,16 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
         ImGui.SameLine();
 
-        bool hasExpression = Capability.Actor.TryGetCapability<ActionTimelineCapability>(out var actionTimeline)
-            && actionTimeline.HasSlotSpeedOverride(ActionTimelineSlots.Facial);
+        Brio.TryGetService<FaceEditingService>(out var editor);
+        var session = editor?.CurrentFace();
+        bool hasLibraryPose = session is { History.Count: > 0 } && ReferenceEquals(session.Target.Capability.Entity, Capability.Actor);
+        bool hasExpression = hasLibraryPose || actionTimeline?.HasSlotSpeedOverride(ActionTimelineSlots.Facial) == true;
 
         if(ImBrio.FontIconButtonRight("reset_expression", FontAwesomeIcon.Undo, 1, global::Brio.Resources.Localize.Text("Reset Expression"), hasExpression))
         {
-            if(actionTimeline is not null)
+            if(hasLibraryPose)
+                editor!.UndoExpression(session!, reset: true);
+            else if(actionTimeline is not null)
             {
                 actionTimeline.ResetSlotSpeedOverride(ActionTimelineSlots.Facial);
                 actionTimeline.SlotedBlendAnimation = 604; // this is the emote for "Straight face"

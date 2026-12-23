@@ -27,6 +27,7 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
         ("Lips", [
             (FaceControl.JawOpening, "Mouth opening"),
             (FaceControl.MouthCorners, "Mouth corners"),
+            (FaceControl.LipCurve, "Double lip curve"),
             (FaceControl.Pucker, "Pucker or spread lips"),
             (FaceControl.UpperLip, "Upper lip height"),
             (FaceControl.LowerLip, "Lower lip height"),
@@ -38,9 +39,14 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
             (FaceControl.JawForward, "Jaw forward"),
             (FaceControl.JawSide, "Jaw sideways"),
             (FaceControl.TongueExtension, "Tongue extension or retraction"),
+            (FaceControl.TongueBend, "Tongue tip height"),
+            (FaceControl.TongueSide, "Tongue tip sideways"),
         ]),
         ("Eyes", [
             (FaceControl.Eyelids, "Eye opening"),
+            (FaceControl.GazeHeight, "Gaze height"),
+            (FaceControl.GazeSide, "Gaze sideways"),
+            (FaceControl.Convergence, "Eye convergence"),
             (FaceControl.LowerEyelid, "Lower eyelids"),
             (FaceControl.InnerEyeCorner, "Inner eye corners"),
             (FaceControl.OuterEyeCorner, "Outer eye corners"),
@@ -184,7 +190,7 @@ public sealed class ExpressionEditorWindow(FaceEditingService editor, EntityMana
                     values.Right[i] = FaceControlValues.Clamp(control, right + delta);
                 }
             }
-            if((control is FaceControl.LipBite or FaceControl.JawSide) && ImGui.IsItemHovered())
+            if((control is FaceControl.LipBite or FaceControl.JawSide or FaceControl.TongueSide or FaceControl.GazeSide) && ImGui.IsItemHovered())
                 ImGui.SetTooltip(Localize.Text("Negative moves left. Positive moves right."));
             else if(FaceControlValues.IsAperture(control) && ImGui.IsItemHovered())
                 ImGui.SetTooltip(Localize.Text("Fully closed at the left end. Fully open at the right end."));

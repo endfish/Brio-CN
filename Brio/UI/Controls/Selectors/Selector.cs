@@ -132,6 +132,8 @@ public abstract class Selector<T> where T : class
                 }
             }
 
+            if(DrawAlternativeList(listSize, _search)) return;
+
             using(var listbox = ImRaii.ListBox($"###listbox", listSize))
             {
                 if(items == null)
@@ -216,6 +218,8 @@ public abstract class Selector<T> where T : class
     }
 
     protected abstract void DrawItem(T item, bool isSoftSelected);
+
+    protected virtual bool DrawAlternativeList(Vector2 size, string search) => false;
 
     protected virtual void DrawOptions()
     {

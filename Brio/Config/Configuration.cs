@@ -37,6 +37,7 @@ public class Configuration : IPluginConfiguration
 
     // Quick Access (Favorites + Recents)
     public QuickAccessConfiguration QuickAccess { get; set; } = new QuickAccessConfiguration();
+    public System.Collections.Generic.List<ExpressionFavorite> ExpressionFavorites { get; set; } = [];
 
     // MCDF Data
     public MCDFConfiguration MCDF { get; set; } = new MCDFConfiguration();
@@ -63,6 +64,8 @@ public class Configuration : IPluginConfiguration
     // Developer
     public bool ForceDebug { get; set; } = false;
 }
+
+public sealed record ExpressionFavorite(string Key, int Frame, int Region, bool Mirror, bool KeepGaze, float Strength);
 
 public enum OpenBrioBehavior
 {

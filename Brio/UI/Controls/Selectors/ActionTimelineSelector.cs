@@ -624,6 +624,13 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
         ImGui.SetTooltip(string.Join('\n', lines));
     }
 
+    private readonly FacePicker _faces = new();
+    private bool IsFaceList => ExpressionsOnly || _libraryCategory == ActionLibraryCategory.Emotes
+        && _filterByEmoteCategory && _emoteCategoryValue == 3;
+
+    protected override bool DrawAlternativeList(Vector2 size, string search)
+        => IsFaceList && _faces.TryDraw(size, search, _useAvailableSpace, _playbackCapability);
+
     protected override void DrawOptions()
     {
         if(ExpressionsOnly)
@@ -666,6 +673,7 @@ public partial class ActionTimelineSelector(string id) : Selector<ActionTimeline
 
         DrawAdvancedFiltersPopup();
         DrawQuickLibraryCategoryTabs();
+        if(IsFaceList && _faces.IsAvailable(_playbackCapability)) return;
         if(_libraryCategory == ActionLibraryCategory.NpcActions)
             DrawNpcFilters(stableRowWidth);
 
