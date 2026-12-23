@@ -1,4 +1,5 @@
 using DataPathResolver = Brio.Core.DataPathResolver;
+using Brio.Game.Actor;
 using Brio.Game.Actor.Appearance;
 using Lumina.Excel.Sheets;
 using System;
@@ -36,6 +37,7 @@ public sealed class NpcActionInfo
 
     public NpcUse Uses { get; init; } = NpcUse.Unknown;
     public string? Prop { get; init; }
+    internal ActionProps[] HandProps { get; set; } = [];
     public uint[] Scenes { get; init; } = [];
     public string[] Quests { get; private set; } = [];
 
@@ -209,6 +211,10 @@ internal sealed class NpcActionCatalog
     {
         using var stream = resources.GetRawResourceStream("Data.NpcActionCatalog.json");
         _entries = JsonSerializer.Deserialize<Dictionary<string, NpcActionInfo>>(stream)!;
+        var hands = resources.GetResourceDocument<Dictionary<string, string[]>>("Data.NpcActionProps.json");
+        foreach(var (key, pairs) in hands)
+            if(_entries.TryGetValue(key, out var action))
+                action.HandProps = Array.ConvertAll(pairs, ActionProps.Parse);
 
         var titles = new List<(uint Id, string Title)>();
         foreach(var journal in game.GetExcelSheet<CompleteJournal>())

@@ -65,6 +65,7 @@ public sealed record ActionTimelineMetadata(
 
     public bool HasExactContexts => Contexts.Count > 0;
     public NpcActionInfo? Npc { get; init; }
+    internal string PropKey => $"{TimelineId}:{Key}";
     public bool HasHumanContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Human);
     public bool HasMonsterContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Monster);
     public bool HasDemihumanContexts => Contexts.Any(context => context.ModelKind == ActionTimelineModelKind.Demihuman);

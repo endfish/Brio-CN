@@ -98,6 +98,34 @@ public class ActorAppearanceService : IDisposable
         return await SetCharacterAppearance(character, appearance, AppearanceImportOptions.All, true, useGlamourer);
     }
 
+    internal static unsafe ActionProps GetHands(ICharacter character)
+    {
+        var main = character.GetWeaponDrawObjectData(ActorEquipSlot.MainHand);
+        var off = character.GetWeaponDrawObjectData(ActorEquipSlot.OffHand);
+        return new(main->ModelId.Value, off->ModelId.Value, main->IsHidden, off->IsHidden);
+    }
+
+    internal static unsafe void SetHands(ICharacter character, ActionProps before, ActionProps after, bool needsRedraw = false)
+    {
+        var data = &character.Native()->DrawData;
+        var main = new WeaponModelId { Value = after.MainHand };
+        var off = new WeaponModelId { Value = after.OffHand };
+        if(!needsRedraw)
+        {
+            if(before.MainHand != after.MainHand)
+                data->LoadWeapon(DrawDataContainer.WeaponSlot.MainHand, main, 0, 0, 0, 0, false);
+            if(before.OffHand != after.OffHand)
+                data->LoadWeapon(DrawDataContainer.WeaponSlot.OffHand, off, 0, 0, 0, 0, false);
+        }
+
+        data->Weapon(DrawDataContainer.WeaponSlot.MainHand).ModelId = main;
+        data->Weapon(DrawDataContainer.WeaponSlot.OffHand).ModelId = off;
+        if(before.MainHidden != after.MainHidden)
+            character.GetWeaponDrawObjectData(ActorEquipSlot.MainHand)->IsHidden = after.MainHidden;
+        if(before.OffHidden != after.OffHidden)
+            character.GetWeaponDrawObjectData(ActorEquipSlot.OffHand)->IsHidden = after.OffHidden;
+    }
+
     public async Task<RedrawResult> SetCharacterAppearance(ICharacter character, ActorAppearance appearance, AppearanceImportOptions options, bool forceRedraw = false, bool useGlamourer = true)
     {
         var existingAppearance = GetActorAppearance(character);
@@ -222,25 +250,7 @@ public class ActorAppearanceService : IDisposable
 
             if(options.HasFlag(AppearanceImportOptions.Weapon))
             {
-                // Weapons
-                if(!needsRedraw)
-                {
-                    if(!existingAppearance.Weapons.MainHand.Equals(appearance.Weapons.MainHand))
-                        native->DrawData.LoadWeapon(DrawDataContainer.WeaponSlot.MainHand, appearance.Weapons.MainHand, 0, 0, 0, 0, false);
-
-                    if(!existingAppearance.Weapons.OffHand.Equals(appearance.Weapons.OffHand))
-                        native->DrawData.LoadWeapon(DrawDataContainer.WeaponSlot.OffHand, appearance.Weapons.OffHand, 0, 0, 0, 0, false);
-                }
-
-                native->DrawData.Weapon(DrawDataContainer.WeaponSlot.MainHand).ModelId = appearance.Weapons.MainHand;
-                native->DrawData.Weapon(DrawDataContainer.WeaponSlot.OffHand).ModelId = appearance.Weapons.OffHand;
-
-                // Weapon Visibility
-                if(existingAppearance.Runtime.IsMainHandHidden != appearance.Runtime.IsMainHandHidden)
-                    character.GetWeaponDrawObjectData(ActorEquipSlot.MainHand)->IsHidden = appearance.Runtime.IsMainHandHidden;
-
-                if(existingAppearance.Runtime.IsOffHandHidden != appearance.Runtime.IsOffHandHidden)
-                    character.GetWeaponDrawObjectData(ActorEquipSlot.OffHand)->IsHidden = appearance.Runtime.IsOffHandHidden;
+                SetHands(character, ActionProps.FromAppearance(existingAppearance), ActionProps.FromAppearance(appearance), needsRedraw);
 
                 if(existingAppearance.Runtime.IsPropHandHidden != appearance.Runtime.IsPropHandHidden)
                     character.GetWeaponDrawObjectData(ActorEquipSlot.Prop)->IsHidden = appearance.Runtime.IsPropHandHidden;

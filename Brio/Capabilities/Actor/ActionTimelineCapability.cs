@@ -23,7 +23,7 @@ using static Brio.Game.Actor.ActorRedrawService;
 
 namespace Brio.Capabilities.Actor;
 
-public class ActionTimelineCapability : ActorCharacterCapability
+public partial class ActionTimelineCapability : ActorCharacterCapability
 {
     private readonly IFramework _framework;
     private readonly IObjectTable _objectTable;
@@ -39,7 +39,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public float? SpeedMultiplierOverride { get; private set; }
     public bool IsPaused { get; private set; } = false;
 
-    public bool HasOverride => (SlotedBlendAnimation != 0 || SlotedBaseAnimation != 0)
+    public bool HasOverride => PropSession?.Applied != null || (SlotedBlendAnimation != 0 || SlotedBaseAnimation != 0)
         && (HasBaseOverride
             || HasSpeedMultiplierOverride
             || HasAnimationContextOverride
@@ -130,6 +130,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
         CrossRaceAnimationService crossRaceAnimations) : base(parent)
     {
         _framework = framework;
+        _config = configService;
         _objectTable = objectTable;
         _redraw = redraw;
         _monitor = monitor;
@@ -234,6 +235,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
         _timelinePlaybackGeneration++;
         if(!PrepareAnimationContext(actionTimeline) || !TryGetLiveCharacter(out var character))
             return;
+        BeginActionProps(actionTimeline, character);
         if(_originalBaseAnimation == null)
             _originalBaseAnimation = new(character.Native()->Mode, character.Native()->ModeParam, character.Native()->Timeline.BaseOverride);
 
@@ -322,6 +324,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
     private unsafe void ResetBaseOverride(bool playIdle, bool restoreTimeline = true)
     {
         _timelinePlaybackGeneration++;
+        EndActionProps(restoreTimeline);
 
         var resetTimeline = false;
         if(_originalBaseAnimation is OriginalBaseAnimation original)
@@ -350,8 +353,12 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public unsafe void BlendTimeline(ushort actionTimeline)
     {
         _timelinePlaybackGeneration++;
-        if(PrepareAnimationContext(actionTimeline))
+        if(PrepareAnimationContext(actionTimeline) && TryGetLiveCharacter(out var character))
+        {
+            if(actionTimeline != 3)
+                BeginActionProps(actionTimeline, character);
             PlayTimelineNow(actionTimeline);
+        }
     }
 
     private unsafe void PlayTimelineNow(ushort timelineId)
@@ -363,6 +370,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public void Stop()
     {
         _timelinePlaybackGeneration++;
+        EndActionProps();
 
         if(HasBaseOverride)
         {
