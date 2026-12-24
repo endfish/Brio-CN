@@ -1,5 +1,7 @@
 using Brio.Config;
 using Brio.Game.Actor;
+using Brio.Game.Actor.Appearance;
+using Brio.Game.Actor.Extensions;
 using Brio.Game.Core;
 using Brio.Game.GPose;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -72,6 +74,40 @@ public class GlamourerService : BrioIPC
 
     private readonly uint LockCode = 0x6D617265;
     private static readonly List<byte> UndyedStains = [0, 0];
+
+    internal bool SyncAppearance => _configurationService.Configuration.IPC.SyncGlamourerAppearance && IsAvailable;
+
+    internal bool TrySyncAppearance(ICharacter actor, ActorAppearance before, ActorAppearance after,
+        AppearanceImportOptions options, bool replace, out bool applied)
+    {
+        applied = false;
+        if(!SyncAppearance || !_gPoseService.IsGPosing || !actor.IsGPose() || !actor.IsValid()
+            || _gameObjects[actor.ObjectIndex]?.Address != actor.Address
+            || !GlamourerAppearance.Supported(before) || !GlamourerAppearance.Supported(after))
+            return false;
+
+        try
+        {
+            var design = GlamourerAppearance.Build(before, after, options, replace, out var flags);
+            if(flags == ApplyFlag.Once)
+                return true;
+
+            var (status, _) = _glamourerGetState.Invoke(actor.ObjectIndex, 0);
+            if(status != GlamourerApiEc.Success && (status != GlamourerApiEc.ActorNotFound || !EnsureActorState(actor)))
+                return false;
+
+            var result = _glamourerApplyState.Invoke(design, actor.ObjectIndex, 0, flags);
+            applied = result == GlamourerApiEc.Success;
+            if(!applied)
+                Brio.Log.Debug($"Glamourer could not apply appearance for {actor.ObjectIndex}: {result}");
+            return applied;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, $"Could not synchronize appearance for {actor.ObjectIndex}");
+            return false;
+        }
+    }
 
     public GlamourerService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, IObjectTable gameObjects, ICommandManager commandManager, DalamudService dalamudService, ConfigurationService configurationService, IFramework framework, ActorRedrawService redrawService)
     {

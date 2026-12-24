@@ -209,8 +209,11 @@ public unsafe class EntityActorManager : IDisposable
         var currentByAddress = currentActors.ToDictionary(actor => actor.Address);
         var trackedActors = _entityManager.TryGetAllActors().ToArray();
         var staleActors = trackedActors
-            .Where(actor => !currentByAddress.TryGetValue(actor.ObjectAddress, out var current)
-                || current.ObjectIndex != actor.ObjectIndex)
+            .Where(actor => actor.SpawnFlag.HasFlag(SpawnFlags.WorldActor)
+                ? !_gPoseService.IsGPosing || _objects[actor.ObjectIndex] is not ICharacter live
+                    || live.Address != actor.ObjectAddress || !live.IsValid()
+                : !currentByAddress.TryGetValue(actor.ObjectAddress, out var current)
+                    || current.ObjectIndex != actor.ObjectIndex)
             .ToArray();
 
         var removed = 0;

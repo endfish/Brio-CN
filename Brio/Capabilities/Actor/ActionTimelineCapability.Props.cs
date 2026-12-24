@@ -19,6 +19,7 @@ public partial class ActionTimelineCapability
                 && (ActionTimelineSlots)row.Slot is ActionTimelineSlots.Facial or ActionTimelineSlots.Lips))
             return;
 
+        ReleaseWorldPose();
         if(!data.ActionTimelineMetadata.TryGet(timeline, out var action)
             || action.Npc == null || action.Key.Length == 0
             || GetAnimationContext() is not { } native || !CanEquipForAction(action, native))
@@ -37,7 +38,7 @@ public partial class ActionTimelineCapability
         if(next is { } pair)
             PropSession.Apply(baseline, pair);
         if((next ?? baseline) != current)
-            ActorAppearanceService.SetHands(character, current, next ?? baseline);
+            SetPropHands(character, current, next ?? baseline);
     }
 
     private bool CanEquipForAction(ActionTimelineMetadata action, ActionTimelineContext native)
@@ -55,7 +56,14 @@ public partial class ActionTimelineCapability
     {
         PropSession!.Apply(current, pair);
         if(pair != current)
-            ActorAppearanceService.SetHands(character, current, pair);
+            SetPropHands(character, current, pair);
+    }
+
+    private void SetPropHands(ICharacter character, ActionProps current, ActionProps pair)
+    {
+        if(Actor.TryGetCapability<ActorAppearanceCapability>(out var appearance))
+            appearance.RememberHands(pair);
+        ActorAppearanceService.SetHands(character, current, pair);
     }
 
     private bool TryGetPropActor(out ICharacter character)
@@ -102,7 +110,7 @@ public partial class ActionTimelineCapability
         var current = ActorAppearanceService.GetHands(actor);
         var restored = PropSession.Restore(current);
         if(restored != current)
-            ActorAppearanceService.SetHands(actor, current, restored);
+            SetPropHands(actor, current, restored);
     }
 
     internal void SetAutoProps(bool enabled)

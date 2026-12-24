@@ -56,7 +56,8 @@ public class Skeleton : IDisposable
             for(int poseIdx = 0; poseIdx < MaxPoses; poseIdx++)
             {
                 var pose = partial->GetHavokPose(poseIdx);
-                if(pose != null)
+                if(pose != null && pose->Skeleton != null && pose->Skeleton->Bones.Data != null
+                    && pose->Skeleton->ParentIndices.Data != null && pose->Skeleton->ParentIndices.Length >= pose->Skeleton->Bones.Length)
                 {
                     newPartial.Poses.Add((nint)pose);
                     var boneCount = pose->Skeleton->Bones.Length;

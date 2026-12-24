@@ -1,5 +1,6 @@
 ﻿using Brio.Config;
 using Brio.Entities;
+using Brio.Capabilities.Posing;
 using Brio.Entities.Actor;
 using Brio.Game.Actor;
 using Brio.Game.Actor.Extensions;
@@ -367,8 +368,16 @@ public partial class ActionTimelineCapability : ActorCharacterCapability
             character.Native()->Timeline.TimelineSequencer.PlayTimeline(timelineId);
     }
 
+    private void ReleaseWorldPose()
+    {
+        if(Actor.TryGetCapability<SkeletonPosingCapability>(out var posing) && posing.ReleaseWorldPose()
+            && SpeedMultiplierOverride == 0f)
+            ResetOverallSpeedOverride();
+    }
+
     public void Stop()
     {
+        ReleaseWorldPose();
         _timelinePlaybackGeneration++;
         EndActionProps();
 
@@ -387,6 +396,7 @@ public partial class ActionTimelineCapability : ActorCharacterCapability
 
     public void Reset()
     {
+        ReleaseWorldPose();
         _timelinePlaybackGeneration++;
         DoBaseInterrupt = true;
 

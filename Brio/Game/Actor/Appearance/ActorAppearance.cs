@@ -162,122 +162,85 @@ public struct ActorAppearance()
         actorAppearance.Customize.Facepaint = npc.FacePaint;
         actorAppearance.Customize.FacePaintColor = npc.FacePaintColor;
 
-
-        if(npc.NpcEquip.RowId != 0 && npc.NpcEquip.ValueNullable != null)
+        // The equipment reference is a complete fallback set, not a layer under the inline equipment.
+        if(npc.ModelBody == 0 && npc.ModelLegs == 0 && npc.NpcEquip.RowId != 0 && npc.NpcEquip.ValueNullable is { } set)
         {
-            var (mainHand, offHand, equipment) = FromNpcEquip(npc.NpcEquip.Value!);
-            actorAppearance.Weapons.MainHand = mainHand;
-            actorAppearance.Weapons.OffHand = offHand;
-            actorAppearance.Equipment = equipment;
+            (actorAppearance.Weapons.MainHand, actorAppearance.Weapons.OffHand, actorAppearance.Equipment) = FromNpcEquip(set);
+            return actorAppearance;
         }
 
-        if(npc.ModelMainHand != 0)
-            actorAppearance.Weapons.MainHand.Value = npc.ModelMainHand;
-
-        if(npc.DyeMainHand.RowId != 0)
+        actorAppearance.Weapons.MainHand = new()
         {
-            actorAppearance.Weapons.MainHand.Stain0 = (byte)npc.DyeMainHand.RowId;
-            actorAppearance.Weapons.MainHand.Stain1 = (byte)npc.Dye2MainHand.RowId;
-        }
-
-        if(npc.ModelOffHand != 0)
-            actorAppearance.Weapons.OffHand.Value = npc.ModelOffHand;
-
-        if(npc.DyeOffHand.RowId != 0)
+            Value = npc.ModelMainHand,
+            Stain0 = (byte)npc.DyeMainHand.RowId,
+            Stain1 = (byte)npc.Dye2MainHand.RowId,
+        };
+        actorAppearance.Weapons.OffHand = new()
         {
-            actorAppearance.Weapons.OffHand.Stain0 = (byte)npc.DyeOffHand.RowId;
-            actorAppearance.Weapons.OffHand.Stain1 = (byte)npc.Dye2OffHand.RowId;
-        }
-
-        if(npc.ModelHead != 0)
-            actorAppearance.Equipment.Head.Value = npc.ModelHead;
-
-        if(npc.DyeHead.RowId != 0)
+            Value = npc.ModelOffHand,
+            Stain0 = (byte)npc.DyeOffHand.RowId,
+            Stain1 = (byte)npc.Dye2OffHand.RowId,
+        };
+        actorAppearance.Equipment.Head = new()
         {
-            actorAppearance.Equipment.Head.Stain0 = (byte)npc.DyeHead.RowId;
-            actorAppearance.Equipment.Head.Stain1 = (byte)npc.Dye2Head.RowId;
-        }
-
-        if(npc.ModelBody != 0)
-            actorAppearance.Equipment.Top.Value = npc.ModelBody;
-
-        if(npc.DyeBody.RowId != 0)
+            Value = npc.ModelHead,
+            Stain0 = (byte)npc.DyeHead.RowId,
+            Stain1 = (byte)npc.Dye2Head.RowId,
+        };
+        actorAppearance.Equipment.Top = new()
         {
-            actorAppearance.Equipment.Top.Stain0 = (byte)npc.DyeBody.RowId;
-            actorAppearance.Equipment.Top.Stain1 = (byte)npc.Dye2Body.RowId;
-        }
-
-        if(npc.ModelHands != 0)
-            actorAppearance.Equipment.Arms.Value = npc.ModelHands;
-
-        if(npc.DyeHands.RowId != 0)
+            Value = npc.ModelBody,
+            Stain0 = (byte)npc.DyeBody.RowId,
+            Stain1 = (byte)npc.Dye2Body.RowId,
+        };
+        actorAppearance.Equipment.Arms = new()
         {
-            actorAppearance.Equipment.Arms.Stain0 = (byte)npc.DyeHands.RowId;
-            actorAppearance.Equipment.Arms.Stain1 = (byte)npc.Dye2Hands.RowId;
-        }
-
-        if(npc.ModelLegs != 0)
-            actorAppearance.Equipment.Legs.Value = npc.ModelLegs;
-
-        if(npc.DyeLegs.RowId != 0)
+            Value = npc.ModelHands,
+            Stain0 = (byte)npc.DyeHands.RowId,
+            Stain1 = (byte)npc.Dye2Hands.RowId,
+        };
+        actorAppearance.Equipment.Legs = new()
         {
-            actorAppearance.Equipment.Legs.Stain0 = (byte)npc.DyeLegs.RowId;
-            actorAppearance.Equipment.Legs.Stain1 = (byte)npc.Dye2Legs.RowId;
-        }
-
-        if(npc.ModelFeet != 0)
-            actorAppearance.Equipment.Feet.Value = npc.ModelFeet;
-
-        if(npc.DyeFeet.RowId != 0)
+            Value = npc.ModelLegs,
+            Stain0 = (byte)npc.DyeLegs.RowId,
+            Stain1 = (byte)npc.Dye2Legs.RowId,
+        };
+        actorAppearance.Equipment.Feet = new()
         {
-            actorAppearance.Equipment.Feet.Stain0 = (byte)npc.DyeFeet.RowId;
-            actorAppearance.Equipment.Feet.Stain1 = (byte)npc.Dye2Feet.RowId;
-        }
-
-        if(npc.ModelEars != 0)
-            actorAppearance.Equipment.Ear.Value = npc.ModelEars;
-
-        if(npc.DyeEars.RowId != 0)
+            Value = npc.ModelFeet,
+            Stain0 = (byte)npc.DyeFeet.RowId,
+            Stain1 = (byte)npc.Dye2Feet.RowId,
+        };
+        actorAppearance.Equipment.Ear = new()
         {
-            actorAppearance.Equipment.Ear.Stain0 = (byte)npc.DyeEars.RowId;
-            actorAppearance.Equipment.Ear.Stain1 = (byte)npc.Dye2Ears.RowId;
-        }
-
-        if(npc.ModelNeck != 0)
-            actorAppearance.Equipment.Neck.Value = npc.ModelNeck;
-
-        if(npc.DyeNeck.RowId != 0)
+            Value = npc.ModelEars,
+            Stain0 = (byte)npc.DyeEars.RowId,
+            Stain1 = (byte)npc.Dye2Ears.RowId,
+        };
+        actorAppearance.Equipment.Neck = new()
         {
-            actorAppearance.Equipment.Neck.Stain0 = (byte)npc.DyeNeck.RowId;
-            actorAppearance.Equipment.Neck.Stain1 = (byte)npc.Dye2Neck.RowId;
-        }
-
-        if(npc.ModelWrists != 0)
-            actorAppearance.Equipment.Wrist.Value = npc.ModelWrists;
-
-        if(npc.DyeWrists.RowId != 0)
+            Value = npc.ModelNeck,
+            Stain0 = (byte)npc.DyeNeck.RowId,
+            Stain1 = (byte)npc.Dye2Neck.RowId,
+        };
+        actorAppearance.Equipment.Wrist = new()
         {
-            actorAppearance.Equipment.Wrist.Stain0 = (byte)npc.DyeWrists.RowId;
-            actorAppearance.Equipment.Wrist.Stain1 = (byte)npc.Dye2Wrists.RowId;
-        }
-
-        if(npc.ModelRightRing != 0)
-            actorAppearance.Equipment.RFinger.Value = npc.ModelRightRing;
-
-        if(npc.DyeRightRing.RowId != 0)
+            Value = npc.ModelWrists,
+            Stain0 = (byte)npc.DyeWrists.RowId,
+            Stain1 = (byte)npc.Dye2Wrists.RowId,
+        };
+        actorAppearance.Equipment.RFinger = new()
         {
-            actorAppearance.Equipment.RFinger.Stain0 = (byte)npc.DyeRightRing.RowId;
-            actorAppearance.Equipment.RFinger.Stain1 = (byte)npc.Dye2RightRing.RowId;
-        }
-
-        if(npc.ModelLeftRing != 0)
-            actorAppearance.Equipment.LFinger.Value = npc.ModelLeftRing;
-
-        if(npc.DyeLeftRing.RowId != 0)
+            Value = npc.ModelRightRing,
+            Stain0 = (byte)npc.DyeRightRing.RowId,
+            Stain1 = (byte)npc.Dye2RightRing.RowId,
+        };
+        actorAppearance.Equipment.LFinger = new()
         {
-            actorAppearance.Equipment.LFinger.Stain0 = (byte)npc.DyeLeftRing.RowId;
-            actorAppearance.Equipment.LFinger.Stain1 = (byte)npc.Dye2LeftRing.RowId;
-        }
+            Value = npc.ModelLeftRing,
+            Stain0 = (byte)npc.DyeLeftRing.RowId,
+            Stain1 = (byte)npc.Dye2LeftRing.RowId,
+        };
 
         // TODO: Can NPCs have facewear?
         // yes? but I don't know where they are in the sheet, Probably one of the unknowns. I will look later

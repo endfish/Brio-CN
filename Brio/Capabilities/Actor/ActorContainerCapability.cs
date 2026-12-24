@@ -81,12 +81,12 @@ public class ActorContainerCapability : Capability
         }
     }
 
-    public void AddFromWorld(IGameObject? actor)
+    public void AddFromWorld(IGameObject? actor, bool linkOriginal = false)
     {
         if(actor is null)
             return;
 
-        _actorSpawnService.AddFromWorld(actor);
+        _actorSpawnService.AddFromWorld(actor, linkOriginal);
     }
 
     public void DestroyAll()

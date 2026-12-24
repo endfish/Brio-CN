@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading.Tasks;
 
 using CharacterCopyFlags = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterSetupContainer.CopyFlags;
@@ -24,7 +25,7 @@ using StructsObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Brio.Game.Actor;
 
-public class ActorSpawnService : MediatorSubscriberBase
+public partial class ActorSpawnService : MediatorSubscriberBase
 {
     private readonly ObjectMonitorService _monitorService;
     private readonly IObjectTable _objectTable;
@@ -71,23 +72,25 @@ public class ActorSpawnService : MediatorSubscriberBase
         _clientState.TerritoryChanged += OnTerritoryChanged;
     }
 
-    public unsafe void AddFromWorld(IGameObject go)
+    public void AddFromWorld(IGameObject go, bool linkOriginal = false)
     {
-        if(go.Native()->IsCharacter())
+        if(!_gPoseService.IsGPosing || go is not ICharacter source || !source.IsValid()
+            || _objectTable[source.ObjectIndex]?.Address != source.Address)
+            return;
+
+        if(!linkOriginal)
         {
-            if(_entityManager.TryGetEntity(new EntityId(go), out var entity))
-            {
-
-            }
-            else
-            {
-                entity = ActivatorUtilities.CreateInstance<ActorEntity>(_serviceProvider, go);
-                entity.SetSpawnFlags(SpawnFlags.WorldActor);
-                _entityManager.AttachEntity(entity, _entityManager.EntityManagerContainer, true);
-
-                _gPoseService.AddCharacterToGPose((ICharacter)go);
-            }
+            CopyWorldActor(source);
+            return;
         }
+
+        if(_entityManager.TryGetEntity(new EntityId(go), out _))
+            return;
+
+        var entity = ActivatorUtilities.CreateInstance<ActorEntity>(_serviceProvider, go);
+        entity.SetSpawnFlags(SpawnFlags.WorldActor);
+        _entityManager.AttachEntity(entity, _entityManager.EntityManagerContainer, true);
+        _gPoseService.AddCharacterToGPose(source);
     }
 
     public bool CreateCharacter([MaybeNullWhen(false)] out ICharacter outCharacter, SpawnFlags flags = SpawnFlags.Default, bool disableSpawnCompanion = false)
@@ -174,15 +177,18 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     private async Task DrawAndRegisterWithGlamourer(IGameObject actor)
     {
+        var index = actor.ObjectIndex;
+        var address = actor.Address;
         try
         {
             await _actorRedrawService.DrawWhenReady(actor);
             await _actorRedrawService.WaitForDrawing(actor);
-            _glamourerService.EnsureActorState(actor);
+            if(_objectTable[index] is { } live && live.Address == address && live.IsValid())
+                _glamourerService.EnsureActorState(live);
         }
         catch(Exception ex)
         {
-            Brio.Log.Debug(ex, $"Could not finish registering spawned gameobject {actor.ObjectIndex} with Glamourer");
+            Brio.Log.Debug(ex, $"Could not finish registering spawned gameobject {index} with Glamourer");
         }
     }
 
@@ -231,7 +237,8 @@ public class ActorSpawnService : MediatorSubscriberBase
     {
         Brio.Log.Debug("Destroying all created gameobjects.");
 
-        var indexes = _createdIndexes.Keys;
+        _pendingCopies.Clear();
+        var indexes = _createdIndexes.Keys.ToArray();
         var com = ClientObjectManager.Instance();
         foreach(var idx in indexes)
         {
@@ -377,7 +384,7 @@ public class ActorSpawnService : MediatorSubscriberBase
         {
             DestroyAllCreated(newState);
 
-            foreach(var entity in _entityManager.TransformableEntities)
+            foreach(var entity in _entityManager.TransformableEntities.ToArray())
             {
                 if(entity is ActorEntity actorEntity && actorEntity.SpawnFlag.HasFlag(SpawnFlags.WorldActor))
                 {
@@ -389,6 +396,7 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     private unsafe void OnCharacterDestroyed(NativeCharacter* chara)
     {
+        _pendingCopies.Remove((nint)chara);
         var go = _objectTable.CreateObjectReference((nint)chara);
         if(go != null && go.IsGPose())
         {
@@ -401,11 +409,13 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     private void OnTerritoryChanged(uint obj)
     {
+        _pendingCopies.Clear();
         _createdIndexes.Clear();
     }
 
     public unsafe override void Dispose()
     {
+        _pendingCopies.Clear();
         _monitorService.CharacterDestroyed -= OnCharacterDestroyed;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChanged;
         _clientState.TerritoryChanged -= OnTerritoryChanged;

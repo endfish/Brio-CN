@@ -30,6 +30,7 @@ public class GameDataProvider
     private readonly Dictionary<uint, string> ornamentNameCache = [];
 
     public ModelDatabase ModelDatabase { get; }
+    internal Lumina.GameData GameData => dataManager.GameData;
     public FurnitureDatabase FurnitureDatabase { get; }
     public PathDatabase PathDatabase { get; }
     public HumanData HumanData { get; }

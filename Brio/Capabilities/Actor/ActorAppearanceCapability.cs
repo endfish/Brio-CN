@@ -24,7 +24,7 @@ using System.Threading.Tasks;
 
 namespace Brio.Capabilities.Actor;
 
-public class ActorAppearanceCapability : ActorCharacterCapability
+public partial class ActorAppearanceCapability : ActorCharacterCapability
 {
     private readonly ActorAppearanceService _actorAppearanceService;
     private readonly TargetService _targetService;
@@ -67,7 +67,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     public bool HasGlamourerIntegration => UseGlamourerIntegration && _glamourerService.IsAvailable;
     public bool HasCustomizePlusIntegration => _customizePlusService.IsAvailable;
 
-    public ActorAppearance CurrentAppearance => _actorAppearanceService.GetActorAppearance(Character);
+    public ActorAppearance CurrentAppearance => ReadAppearance();
 
     public ActorAppearance OriginalAppearance => _originalAppearance ?? CurrentAppearance;
 
@@ -327,11 +327,16 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         => await SetAppearance(appearance, options);
 
     public async Task SetAppearance(ActorAppearance appearance, AppearanceImportOptions options, bool forceRedaw = false)
+        => await ApplyAppearance(appearance, options, forceRedaw, UseGlamourerIntegration);
+
+    private async Task ApplyAppearance(ActorAppearance appearance, AppearanceImportOptions options, bool forceRedaw, bool useGlamourer)
     {
         Brio.Log.Debug($"Setting appearance for gameobject {GameObject.ObjectIndex}...");
 
-        _originalAppearance ??= _actorAppearanceService.GetActorAppearance(Character);
-        _ = await _actorAppearanceService.SetCharacterAppearance(Character, appearance, options, forceRedaw, UseGlamourerIntegration);
+        _originalAppearance ??= CurrentAppearance;
+        if(options.HasFlag(AppearanceImportOptions.Weapon) && !_isReapplyingAfterPenumbraRedraw)
+            RememberHands(ActionProps.FromAppearance(appearance));
+        _ = await _actorAppearanceService.SetCharacterAppearance(Character, appearance, options, forceRedaw, useGlamourer);
 
         if(options.HasFlag(AppearanceImportOptions.Shaders))
         {
@@ -377,7 +382,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public PoseMetaData GetPoseMetaData()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         return new PoseMetaData
         (
             appearance.ModelCharaId,
@@ -390,35 +395,35 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     {
         //
 
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.Equipment = new ActorEquipment();
         appearance.Weapons.MainHand = SpecialAppearances.EmperorsMainHand;
         appearance.Weapons.OffHand = SpecialAppearances.EmperorsOffHand;
         appearance.Facewear = 0;
-        return SetAppearance(appearance, AppearanceImportOptions.Gear);
+        return EditAppearance(appearance, AppearanceImportOptions.Gear);
     }
 
     public Task ApplySmallclothes()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.Equipment = ActorEquipment.Smallclothes();
         appearance.Weapons.MainHand = SpecialAppearances.EmperorsMainHand;
         appearance.Weapons.OffHand = SpecialAppearances.EmperorsOffHand;
         appearance.Facewear = 0;
-        return SetAppearance(appearance, AppearanceImportOptions.Gear);
+        return EditAppearance(appearance, AppearanceImportOptions.Gear);
     }
 
     public Task ApplyInvisibleClothes()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.Equipment = ActorEquipment.Invisible();
         appearance.Facewear = 0;
-        return SetAppearance(appearance, AppearanceImportOptions.Gear);
+        return EditAppearance(appearance, AppearanceImportOptions.Gear);
     }
 
     public Task ToggleHide()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
 
         if(IsHidden)
         {
@@ -434,26 +439,26 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public Task Hide()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.ExtendedAppearance.Transparency = 1f;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
 
     public Task Show()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.ExtendedAppearance.Transparency = 0f;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
 
     public Task ApplyEmperors()
     {
-        var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        var appearance = CurrentAppearance;
         appearance.Equipment = ActorEquipment.Emperors();
         appearance.Weapons.MainHand = SpecialAppearances.EmperorsMainHand;
         appearance.Weapons.OffHand = SpecialAppearances.EmperorsOffHand;
         appearance.Facewear = 0;
-        return SetAppearance(appearance, AppearanceImportOptions.Gear);
+        return EditAppearance(appearance, AppearanceImportOptions.Gear);
     }
 
     public async Task Redraw()
@@ -471,6 +476,8 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             return;
 
         _isResettingAppearance = true;
+        var editedInSyncMode = _brioHands.HasValue;
+        _brioHands = null;
         try
         {
             if(HasMCDF)
@@ -509,7 +516,11 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             {
                 var oldAppearance = _originalAppearance.Value;
                 _originalAppearance = null;
-                await _actorAppearanceService.SetCharacterAppearance(Character, oldAppearance, AppearanceImportOptions.All, true, UseGlamourerIntegration);
+                if(_synced && CanSync && Character.IsValid())
+                    _glamourerService.TrySyncAppearance(Character, CurrentAppearance, oldAppearance, SharedOptions, false, out _);
+                var useGlamourer = !editedInSyncMode && !_synced && UseGlamourerIntegration;
+                _synced = false;
+                await _actorAppearanceService.SetCharacterAppearance(Character, oldAppearance, AppearanceImportOptions.All, true, useGlamourer);
             }
         }
         finally
@@ -562,15 +573,19 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     private void OnGlamourerStateFinalized(nint actorAddress, StateFinalizationType type)
     {
-        if(actorAddress != Character.Address)
-            return;
-
-        //_originalAppearance = _actorAppearanceService.GetActorAppearance(Character);
-
-        //CurrentDesign = (_glamourerService.GetState(Character), Guid.Empty);
+        if(actorAddress == Actor.ObjectAddress)
+            ScheduleHandsRestore();
     }
     private async void OnPenumbraRedraw(int gameObjectId)
     {
+        if(Actor.ObjectIndex == gameObjectId && CanSync && !_isResettingAppearance)
+        {
+            ScheduleHandsRestore();
+            if(IsAppearanceOverridden && Actor.IsAttached && Character.IsValid())
+                ApplyShaderOverride();
+            return;
+        }
+
         if(Character.ObjectIndex != gameObjectId || !IsAppearanceOverridden || _isResettingAppearance || _isReapplyingAfterPenumbraRedraw)
             return;
 

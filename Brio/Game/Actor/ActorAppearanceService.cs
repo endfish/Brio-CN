@@ -19,7 +19,6 @@ using System.Threading.Tasks;
 using static Brio.Game.Actor.ActorRedrawService;
 using static FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human;
 using DrawDataContainer = FFXIVClientStructs.FFXIV.Client.Game.Character.DrawDataContainer;
-using HumanDrawData = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human.DrawData;
 
 namespace Brio.Game.Actor;
 
@@ -174,56 +173,9 @@ public class ActorAppearanceService : IDisposable
                             glamourerUnlocked |= true;
                     }
 
-                    if
-                    (
-                        existingAppearance.Customize.Race != appearance.Customize.Race ||
-                        existingAppearance.Customize.Tribe != appearance.Customize.Tribe ||
-                        existingAppearance.Customize.Gender != appearance.Customize.Gender ||
-                        existingAppearance.Customize.BodyType != appearance.Customize.BodyType ||
-                        existingAppearance.Customize.FaceType != appearance.Customize.FaceType
-                    )
-                        needsRedraw |= true;
-
-                    if(!needsRedraw)
-                    {
-                        // Model redraw optimized if we can
-                        var human = character.GetHuman();
-                        if(human != null)
-                        {
-                            byte[] data = new byte[108];
-                            fixed(byte* ptr = data)
-                            {
-                                if(appearance.ModelCharaId == 0)
-                                {
-                                    if(options.HasFlag(AppearanceImportOptions.Customize))
-                                    {
-                                        Buffer.MemoryCopy(appearance.Customize.Data, ptr, 32, 32);
-                                    }
-                                    else
-                                    {
-                                        Buffer.MemoryCopy(existingAppearance.Customize.Data, ptr, 28, 28);
-                                    }
-                                }
-
-                                if(options.HasFlag(AppearanceImportOptions.Equipment))
-                                {
-                                    Buffer.MemoryCopy(appearance.Equipment.Data, ptr + 32, 80, 80);
-                                }
-                                else
-                                {
-                                    Buffer.MemoryCopy(existingAppearance.Equipment.Data, ptr + 32, 80, 80);
-                                }
-
-                                var didUpdate = human->Human.UpdateDrawData((HumanDrawData*)ptr, false);
-                                needsRedraw |= !didUpdate;
-                            }
-                        }
-                        else
-                        {
-                            needsRedraw |= true;
-                        }
-                        needsRedraw |= true;
-                    }
+                    // A full redraw already follows every native gear/customize edit. Avoid a
+                    // redundant UpdateDrawData with a partial, version-dependent draw buffer.
+                    needsRedraw = true;
 
                     if(options.HasFlag(AppearanceImportOptions.Customize))
                     {
@@ -244,8 +196,7 @@ public class ActorAppearanceService : IDisposable
                 }
 
                 // Facewear
-                _setFacewear(&native->DrawData, 0, 0);
-                _setFacewear(&native->DrawData, 0, appearance.Facewear);
+                SetFacewear(character, appearance.Facewear);
             }
 
             if(options.HasFlag(AppearanceImportOptions.Weapon))
@@ -304,19 +255,22 @@ public class ActorAppearanceService : IDisposable
                 if(existingAppearance.ExtendedAppearance.Wetness != appearance.ExtendedAppearance.Wetness)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->Wetness = appearance.ExtendedAppearance.Wetness;
+                    if(charaBase != null)
+                        charaBase->Wetness = appearance.ExtendedAppearance.Wetness;
                 }
                 if(existingAppearance.ExtendedAppearance.WetnessDepth != appearance.ExtendedAppearance.WetnessDepth)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->WetnessDepth = appearance.ExtendedAppearance.WetnessDepth;
+                    if(charaBase != null)
+                        charaBase->WetnessDepth = appearance.ExtendedAppearance.WetnessDepth;
                 }
 
                 // Tints
                 if(existingAppearance.ExtendedAppearance.CharacterTint != appearance.ExtendedAppearance.CharacterTint)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->Tint = appearance.ExtendedAppearance.CharacterTint;
+                    if(charaBase != null)
+                        charaBase->Tint = appearance.ExtendedAppearance.CharacterTint;
                 }
 
                 if(existingAppearance.ExtendedAppearance.MainHandTint != appearance.ExtendedAppearance.MainHandTint)
@@ -345,6 +299,13 @@ public class ActorAppearanceService : IDisposable
 
     public ActorAppearance GetActorAppearance(ICharacter character)
         => ActorAppearance.FromCharacter(character);
+
+    internal unsafe void SetFacewear(ICharacter character, ushort facewear)
+    {
+        var data = &character.Native()->DrawData;
+        _setFacewear(data, 0, 0);
+        _setFacewear(data, 0, facewear);
+    }
 
     private byte EnforceKindRestrictionsDetour(nint a1, nint a2)
     {

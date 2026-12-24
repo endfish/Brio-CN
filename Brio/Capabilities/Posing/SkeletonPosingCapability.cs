@@ -35,6 +35,7 @@ public class SkeletonPosingCapability : ActorCharacterCapability
     public PoseInfo PoseInfo { get; set; } = new PoseInfo();
 
     private readonly List<Action<Bone, BonePoseInfo>> _transitiveActions = [];
+    private List<(BonePoseInfoId Bone, int Index, BonePoseTransformInfo Transform)>? _copiedPose;
 
 
     public SkeletonPosingCapability(ActorEntity parent, SkeletonService skeletonService, PosingService posingService) : base(parent)
@@ -48,7 +49,39 @@ public class SkeletonPosingCapability : ActorCharacterCapability
 
     public void ResetPose()
     {
+        _copiedPose = null;
         PoseInfo.Clear();
+    }
+
+    internal void ImportWorldPose(PoseData pose)
+    {
+        var importer = new PoseImporter(pose, new PoseImporterOptions(new BoneFilter(_posingService), TransformComponents.All, false));
+        var captured = _copiedPose = [];
+        RegisterTransitiveAction((bone, info) =>
+        {
+            if(_copiedPose != captured)
+                return;
+            var index = info.Stacks.Count;
+            importer.ApplyBone(bone, info);
+            if(info.Stacks.Count > index)
+                captured.Add((info.Id, index, info.Stacks[index]));
+        });
+    }
+
+    // A new body animation should not inherit the offsets of the frozen world frame.
+    // Keep the photographer's subsequent edits and any replaced stacks intact.
+    internal bool ReleaseWorldPose()
+    {
+        if(_copiedPose is not { } captured)
+            return false;
+        _copiedPose = null;
+        foreach(var (bone, index, transform) in captured)
+        {
+            var stacks = PoseInfo.GetPoseInfo(bone).Stacks;
+            if(index < stacks.Count && stacks[index].Equals(transform))
+                stacks.RemoveAt(index);
+        }
+        return true;
     }
 
     public void RegisterTransitiveAction(Action<Bone, BonePoseInfo> action)
