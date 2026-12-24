@@ -150,7 +150,7 @@ public class ActorAppearanceWindow : Window, IDisposable
 
         if(shouldSetAppearance)
         {
-            _ = actorAppearance?.SetAppearance(currentAppearance, AppearanceImportOptions.All);
+            _ = actorAppearance?.EditAppearance(currentAppearance, AppearanceImportOptions.All);
         }
     }
 

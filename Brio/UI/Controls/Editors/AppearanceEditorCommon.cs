@@ -1,6 +1,7 @@
 ﻿using Brio.Capabilities.Actor;
 using Brio.Game.Actor.Appearance;
 using Brio.UI.Controls.Selectors;
+using Brio.Game.Types;
 using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -29,6 +30,8 @@ public static class AppearanceEditorCommon
     //
 
     private static readonly NpcSelector _globalNpcSelector = new("global_npc_selector");
+    private static MapNpcSelector? _mapNpcs;
+    private static bool _byMap;
 
     private static string CollectionLabel => global::Brio.Resources.Localize.Text("Collection");
     private static string DesignLabel => global::Brio.Resources.Localize.Text("Design");
@@ -288,11 +291,25 @@ public static class AppearanceEditorCommon
 
     public static bool DrawNPCSelector(ActorAppearanceCapability capability, AppearanceImportOptions options)
     {
+        if(ImGui.RadioButton($"{Resources.Localize.Text("All")}###all_npcs", !_byMap))
+            _byMap = false;
+        ImGui.SameLine();
+        if(ImGui.RadioButton($"{Resources.Localize.Text("By map")}###map_npcs", _byMap))
+            _byMap = true;
+
+        if(_byMap)
+        {
+            _mapNpcs ??= new();
+            if(_mapNpcs.Draw() is { } npc)
+                _ = capability.EditAppearance(new ActorAppearanceUnion(npc), options & ~AppearanceImportOptions.Weapon, true);
+            return false; // Keep the list open when trying several outfits on the same actor.
+        }
+
         _globalNpcSelector.Draw();
 
         if(_globalNpcSelector.SelectionChanged && _globalNpcSelector.Selected != null)
         {
-            _ = capability.SetAppearance(_globalNpcSelector.Selected.Appearance, options, true);
+            _ = capability.EditAppearance(_globalNpcSelector.Selected.Appearance, options, true);
             return true;
         }
 

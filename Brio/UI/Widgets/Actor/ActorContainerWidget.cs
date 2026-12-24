@@ -84,17 +84,18 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
                     ImGui.TextDisabled(global::Brio.Resources.Localize.Text("No world actors found"));
                 }
 
+                ImGui.TextDisabled(global::Brio.Resources.Localize.Text("Copy with pose · Shift to link original"));
                 foreach(var actor in overworldActors)
                 {
                     if(actor == null || !actor.IsValid())
-                        return;
+                        continue;
 
                     var distanceText = $" [{Vector3.Distance(playerPosition, actor.Position):0.0}]";
 
                     var name = string.IsNullOrWhiteSpace(actor.Name.ToString()) ? actor.GetFriendlyName() : actor.Name.ToString();
                     if(ImGui.MenuItem($"{name}{distanceText}##actor_containerwidgetpopup_{actor.ObjectIndex}"))
                     {
-                        Capability.AddFromWorld(actor);
+                        Capability.AddFromWorld(actor, ImGui.GetIO().KeyShift);
                         ImGui.CloseCurrentPopup();
                     }
                 }

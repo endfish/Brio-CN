@@ -365,6 +365,14 @@ public class SettingsWindow : Window
 
             using(ImRaii.Disabled(!enableGlamourer))
             {
+                bool syncLook = _configurationService.Configuration.IPC.SyncGlamourerAppearance;
+                if(ImGui.Checkbox(global::Brio.Resources.Localize.Text("Sync gear and customization with Glamourer###sync_glamourer_look"), ref syncLook))
+                {
+                    _configurationService.Configuration.IPC.SyncGlamourerAppearance = syncLook;
+                    _configurationService.ApplyChange();
+                }
+                ImBrio.AttachToolTip(global::Brio.Resources.Localize.Text("Sync the current human actor's clothes, dyes and customization in GPose. Excludes weapons and saved designs."));
+
                 bool syncGlamourerActor = _configurationService.Configuration.IPC.SyncGlamourerActorSelection;
                 if(ImGui.Checkbox(global::Brio.Resources.Localize.Get(
                     "ui.settings.syncGlamourerActorSelection",

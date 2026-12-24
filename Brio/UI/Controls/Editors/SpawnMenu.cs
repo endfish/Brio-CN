@@ -109,16 +109,18 @@ public class SpawnMenu
                         ImGui.TextDisabled(global::Brio.Resources.Localize.Text("No world actors found"));
                     }
 
+                    ImGui.TextDisabled(global::Brio.Resources.Localize.Text("Copy with pose · Shift to link original"));
                     foreach(var actor in overworldActors)
                     {
                         if(actor == null || !actor.IsValid())
-                            return;
+                            continue;
 
                         var distanceText = $" [{Vector3.Distance(playerPosition, actor.Position):0.0}]";
 
-                        if(ImGui.MenuItem(string.IsNullOrWhiteSpace(actor?.Name.ToString()) ? $"{(global::Brio.Resources.Localize.Text("Unknown"))} {distanceText}##actor_{actor!.GameObjectId}" : $"{actor.Name} {distanceText}##actor_{actor.GameObjectId}"))
+                        var name = string.IsNullOrWhiteSpace(actor.Name.ToString()) ? global::Brio.Resources.Localize.Text("Unknown") : actor.Name.ToString();
+                        if(ImGui.MenuItem($"{name} {distanceText}##actor_{actor.ObjectIndex}"))
                         {
-                            _actorSpawnService.AddFromWorld(actor!);
+                            _actorSpawnService.AddFromWorld(actor, ImGui.GetIO().KeyShift);
                             ImGui.CloseCurrentPopup();
                         }
                     }
